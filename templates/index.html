@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Our Digital Products</h2>
+<div class="grid">
+  {% for p in products %}
+    <div class="product-card">
+      {% if p.image %}
+        <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}">
+      {% else %}
+        <img src="https://via.placeholder.com/400x200?text=No+Image">
+      {% endif %}
+      <div class="body">
+        <h3 style="margin:0 0 8px;">{{ p.title }}</h3>
+        <p style="color:#666; font-size:14px;">{{ p.description[:100] }}{% if p.description|length > 100 %}…{% endif %}</p>
+        <div class="price">₹{{ "%.2f"|format(p.price) }}</div>
+        <a class="btn" href="{{ url_for('product', pid=p.id) }}" style="margin-top:10px;">View & Buy</a>
+      </div>
+    </div>
+  {% else %}
+    <p>No products yet. Add them from the admin panel.</p>
+  {% endfor %}
+</div>
+{% endblock %}
