@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card" style="max-width:520px; margin:0 auto; text-align:center;">
+  <h2>✅ Payment Submitted!</h2>
+  <p>Your payment will be approved soon — please wait patiently.</p>
+  <p>We'll send your product to <strong>{{ order.buyer_email }}</strong> once approved.</p>
+  <p style="color:#777; font-size:13px;">Order #{{ order.id }} · UTR: {{ order.utr }}</p>
+  <p style="color:#777; font-size:13px;">Any questions? {{ contact_email }}</p>
+  <a class="btn" href="{{ url_for('index') }}">Back to Store</a>
+</div>
+{% endblock %}
