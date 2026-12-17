@@ -1,0 +1,470 @@
+import os
+import sqlite3
+import qrcode
+import io
+import base64
+from datetime import datetime
+from functools import wraps
+from flask import (
+    Flask, render_template, request, redirect, url_for,
+    session, flash, send_from_directory, g, jsonify
+)
+from werkzeug.utils import secure_filename
+
+# ------------------------------------------------------------------
+# CONFIG
+# ------------------------------------------------------------------
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
+DB_PATH = os.path.join(BASE_DIR, "store.db")
+ADMIN_PASSWORD = "1538"          # <-- Admin password
+SECRET_KEY = "change-this-to-random-string"
+
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = SECRET_KEY
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB
+
+# ------------------------------------------------------------------
+# DATABASE HELPERS
+# ------------------------------------------------------------------
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+@app.teardown_appcontext
+def close_db(error):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+def init_db():
+    db = sqlite3.connect(DB_PATH)
+    c = db.cursor()
+
+    c.execute("""CREATE TABLE IF NOT EXISTS products (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        description TEXT,
+        price REAL NOT NULL,
+        image TEXT,
+        delivery_note TEXT,
+        created_at TEXT
+    )""")
+
+    c.execute("""CREATE TABLE IF NOT EXISTS orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL,
+        buyer_email TEXT NOT NULL,
+        buyer_name TEXT,
+        amount REAL NOT NULL,
+        utr TEXT,
+        status TEXT DEFAULT 'pending',
+        created_at TEXT,
+        approved_at TEXT,
+        FOREIGN KEY(product_id) REFERENCES products(id)
+    )""")
+
+    c.execute("""CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+    )""")
+
+    c.execute("""CREATE TABLE IF NOT EXISTS visitors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ip TEXT,
+        user_agent TEXT,
+        path TEXT,
+        visited_at TEXT
+    )""")
+
+    defaults = {
+        "upi_id": "nephron-here@ptyes",
+        "upi_name": "Digital Store",
+        "contact_email": "support@example.com",
+        "contact_phone": "+91 0000000000",
+        "contact_instagram": "",
+        "contact_whatsapp": "",
+        "site_name": "Digital Store",
+    }
+    for k, v in defaults.items():
+        c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (k, v))
+
+    # Seed one sample product
+    c.execute("SELECT COUNT(*) FROM products").fetchone()
+    if c.fetchone()[0] == 0:
+        c.execute(
+            "INSERT INTO products(title,description,price,image,delivery_note,created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            ("Reel Bundle Pack",
+             "50+ trending reel templates + editing presets.",
+             199.0, "", "Download link will be emailed after approval.",
+             datetime.utcnow().isoformat())
+        )
+    db.commit()
+    db.close()
+
+def get_setting(key, default=""):
+    row = get_db().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+def set_setting(key, value):
+    db = get_db()
+    db.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+               "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    db.commit()
+
+# ------------------------------------------------------------------
+# QR GENERATOR
+# ------------------------------------------------------------------
+def make_upi_qr(upi_id, name="", amount=None):
+    """Return base64-encoded PNG data URI for a UPI QR code."""
+    params = f"pa={upi_id}"
+    if name:
+        params += f"&pn={name.replace(' ', '%20')}"
+    if amount:
+        params += f"&am={amount}"
+    params += "&cu=INR"
+    upi_uri = f"upi://pay?{params}"
+
+    qr = qrcode.QRCode(version=None, box_size=10, border=4,
+                       error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(upi_uri)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+# ------------------------------------------------------------------
+# VISITOR TRACKING
+# ------------------------------------------------------------------
+@app.before_request
+def track_visitor():
+    # Only count page views, ignore static files
+    if request.endpoint and request.endpoint.startswith("static"):
+        return
+    if request.path.startswith("/admin"):
+        return
+    try:
+        db = get_db()
+        db.execute(
+            "INSERT INTO visitors(ip,user_agent,path,visited_at) VALUES(?,?,?,?)",
+            (request.remote_addr,
+             request.headers.get("User-Agent", "")[:300],
+             request.path,
+             datetime.utcnow().isoformat())
+        )
+        db.commit()
+    except Exception:
+        pass
+
+# ------------------------------------------------------------------
+# AUTH
+# ------------------------------------------------------------------
+def admin_required(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if not session.get("admin"):
+            return redirect(url_for("admin_login"))
+        return f(*args, **kwargs)
+    return wrapper
+
+# ------------------------------------------------------------------
+# PUBLIC ROUTES
+# ------------------------------------------------------------------
+@app.route("/")
+def index():
+    db = get_db()
+    products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    return render_template("index.html", products=products,
+                           site_name=get_setting("site_name"),
+                           contact_email=get_setting("contact_email"))
+
+@app.route("/product/<int:pid>")
+def product(pid):
+    db = get_db()
+    p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    if not p:
+        return "Product not found", 404
+    return render_template("product.html", p=p,
+                           site_name=get_setting("site_name"))
+
+@app.route("/checkout/<int:pid>", methods=["GET", "POST"])
+def checkout(pid):
+    db = get_db()
+    p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    if not p:
+        return "Product not found", 404
+
+    if request.method == "POST":
+        email = request.form.get("email", "").strip()
+        name = request.form.get("name", "").strip()
+        if not email or "@" not in email:
+            flash("Please enter a valid email address.", "error")
+            return redirect(url_for("checkout", pid=pid))
+
+        # Create the order (pending)
+        cur = db.execute(
+            "INSERT INTO orders(product_id,buyer_email,buyer_name,amount,status,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (pid, email, name, p["price"], "pending", datetime.utcnow().isoformat())
+        )
+        db.commit()
+        order_id = cur.lastrowid
+        return redirect(url_for("pay", order_id=order_id))
+
+    return render_template("checkout.html", p=p, site_name=get_setting("site_name"))
+
+@app.route("/pay/<int:order_id>", methods=["GET", "POST"])
+def pay(order_id):
+    db = get_db()
+    order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    if not order:
+        return "Order not found", 404
+    product = db.execute("SELECT * FROM products WHERE id=?",
+                         (order["product_id"],)).fetchone()
+
+    if request.method == "POST":
+        utr = request.form.get("utr", "").strip()
+        if len(utr) < 6:
+            flash("Please enter a valid UTR / transaction reference.", "error")
+            return redirect(url_for("pay", order_id=order_id))
+        db.execute("UPDATE orders SET utr=? WHERE id=?", (utr, order_id))
+        db.commit()
+        return redirect(url_for("thank_you", order_id=order_id))
+
+    upi_id = get_setting("upi_id")
+    upi_name = get_setting("upi_name")
+    qr = make_upi_qr(upi_id, upi_name, amount=order["amount"])
+
+    return render_template(
+        "checkout.html", pay_step=True, order=order, p=product,
+        upi_id=upi_id, upi_name=upi_name, qr=qr,
+        site_name=get_setting("site_name")
+    )
+
+@app.route("/thank-you/<int:order_id>")
+def thank_you(order_id):
+    db = get_db()
+    order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    if not order:
+        return "Order not found", 404
+    return render_template("thank_you.html", order=order,
+                           site_name=get_setting("site_name"),
+                           contact_email=get_setting("contact_email"))
+
+# ------------------------------------------------------------------
+# ADMIN AUTH
+# ------------------------------------------------------------------
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        if request.form.get("password") == ADMIN_PASSWORD:
+            session["admin"] = True
+            return redirect(url_for("admin_dashboard"))
+        flash("Wrong password", "error")
+    return render_template("admin_login.html")
+
+@app.route("/admin/logout")
+def admin_logout():
+    session.pop("admin", None)
+    return redirect(url_for("admin_login"))
+
+# ------------------------------------------------------------------
+# ADMIN DASHBOARD
+# ------------------------------------------------------------------
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    db = get_db()
+    total_products = db.execute("SELECT COUNT(*) c FROM products").fetchone()["c"]
+    total_orders = db.execute("SELECT COUNT(*) c FROM orders").fetchone()["c"]
+    pending_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='pending'").fetchone()["c"]
+    approved_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='approved'").fetchone()["c"]
+
+    # Unique visitors ever
+    total_visitors = db.execute("SELECT COUNT(DISTINCT ip) c FROM visitors").fetchone()["c"]
+    total_views = db.execute("SELECT COUNT(*) c FROM visitors").fetchone()["c"]
+
+    # Active in last 5 minutes
+    from datetime import timedelta
+    cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
+    active_users = db.execute(
+        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?",
+        (cutoff,)
+    ).fetchone()["c"]
+
+    # Recent orders
+    recent_orders = db.execute(
+        "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
+        "ON o.product_id=p.id ORDER BY o.id DESC LIMIT 10"
+    ).fetchall()
+
+    # Sales per product
+    sales = db.execute(
+        "SELECT p.title, COUNT(o.id) cnt, COALESCE(SUM(o.amount),0) rev "
+        "FROM products p LEFT JOIN orders o ON o.product_id=p.id AND o.status='approved' "
+        "GROUP BY p.id ORDER BY cnt DESC"
+    ).fetchall()
+
+    return render_template("admin_dashboard.html",
+                           total_products=total_products,
+                           total_orders=total_orders,
+                           pending_orders=pending_orders,
+                           approved_orders=approved_orders,
+                           total_visitors=total_visitors,
+                           total_views=total_views,
+                           active_users=active_users,
+                           recent_orders=recent_orders,
+                           sales=sales)
+
+# ------------------------------------------------------------------
+# ADMIN PRODUCTS
+# ------------------------------------------------------------------
+@app.route("/admin/products")
+@admin_required
+def admin_products():
+    products = get_db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    return render_template("admin_products.html", products=products)
+
+@app.route("/admin/products/add", methods=["POST"])
+@admin_required
+def admin_product_add():
+    title = request.form.get("title", "").strip()
+    description = request.form.get("description", "").strip()
+    price = float(request.form.get("price", 0) or 0)
+    delivery_note = request.form.get("delivery_note", "").strip()
+    image_file = request.files.get("image")
+
+    image_filename = ""
+    if image_file and image_file.filename:
+        image_filename = secure_filename(image_file.filename)
+        image_file.save(os.path.join(UPLOAD_FOLDER, image_filename))
+
+    db = get_db()
+    db.execute(
+        "INSERT INTO products(title,description,price,image,delivery_note,created_at) "
+        "VALUES(?,?,?,?,?,?)",
+        (title, description, price, image_filename, delivery_note,
+         datetime.utcnow().isoformat())
+    )
+    db.commit()
+    flash("Product added successfully.", "success")
+    return redirect(url_for("admin_products"))
+
+@app.route("/admin/products/update/<int:pid>", methods=["POST"])
+@admin_required
+def admin_product_update(pid):
+    db = get_db()
+    p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    if not p:
+        return "Not found", 404
+
+    title = request.form.get("title", p["title"]).strip()
+    description = request.form.get("description", p["description"]).strip()
+    price = float(request.form.get("price", p["price"]) or p["price"])
+    delivery_note = request.form.get("delivery_note", p["delivery_note"]).strip()
+
+    image_filename = p["image"] or ""
+    image_file = request.files.get("image")
+    if image_file and image_file.filename:
+        image_filename = secure_filename(image_file.filename)
+        image_file.save(os.path.join(UPLOAD_FOLDER, image_filename))
+
+    db.execute(
+        "UPDATE products SET title=?, description=?, price=?, image=?, delivery_note=? WHERE id=?",
+        (title, description, price, image_filename, delivery_note, pid)
+    )
+    db.commit()
+    flash("Product updated.", "success")
+    return redirect(url_for("admin_products"))
+
+@app.route("/admin/products/delete/<int:pid>", methods=["POST"])
+@admin_required
+def admin_product_delete(pid):
+    db = get_db()
+    db.execute("DELETE FROM products WHERE id=?", (pid,))
+    db.commit()
+    flash("Product deleted.", "success")
+    return redirect(url_for("admin_products"))
+
+# ------------------------------------------------------------------
+# ADMIN ORDERS
+# ------------------------------------------------------------------
+@app.route("/admin/orders")
+@admin_required
+def admin_orders():
+    db = get_db()
+    orders = db.execute(
+        "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
+        "ON o.product_id=p.id ORDER BY o.id DESC"
+    ).fetchall()
+    return render_template("admin_orders.html", orders=orders)
+
+@app.route("/admin/orders/<int:oid>/approve", methods=["POST"])
+@admin_required
+def admin_order_approve(oid):
+    db = get_db()
+    db.execute("UPDATE orders SET status='approved', approved_at=? WHERE id=?",
+               (datetime.utcnow().isoformat(), oid))
+    db.commit()
+    flash("Order approved.", "success")
+    return redirect(url_for("admin_orders"))
+
+@app.route("/admin/orders/<int:oid>/reject", methods=["POST"])
+@admin_required
+def admin_order_reject(oid):
+    db = get_db()
+    db.execute("UPDATE orders SET status='rejected' WHERE id=?", (oid,))
+    db.commit()
+    flash("Order rejected.", "success")
+    return redirect(url_for("admin_orders"))
+
+# ------------------------------------------------------------------
+# ADMIN SETTINGS
+# ------------------------------------------------------------------
+@app.route("/admin/settings", methods=["GET", "POST"])
+@admin_required
+def admin_settings():
+    if request.method == "POST":
+        for key in ["upi_id", "upi_name", "contact_email", "contact_phone",
+                    "contact_instagram", "contact_whatsapp", "site_name"]:
+            val = request.form.get(key, "").strip()
+            if val or key in ("contact_instagram", "contact_whatsapp"):
+                set_setting(key, val)
+        flash("Settings saved. QR will auto-update.", "success")
+        return redirect(url_for("admin_settings"))
+
+    settings = {k: get_setting(k) for k in [
+        "upi_id", "upi_name", "contact_email", "contact_phone",
+        "contact_instagram", "contact_whatsapp", "site_name"
+    ]}
+    qr = make_upi_qr(settings["upi_id"], settings["upi_name"])
+    return render_template("admin_settings.html", settings=settings, qr=qr)
+
+# ------------------------------------------------------------------
+# API (optional: useful for live active-user count)
+# ------------------------------------------------------------------
+@app.route("/api/active")
+@admin_required
+def api_active():
+    from datetime import timedelta
+    cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
+    db = get_db()
+    active = db.execute(
+        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?",
+        (cutoff,)
+    ).fetchone()["c"]
+    return jsonify(active=active)
+
+# ------------------------------------------------------------------
+# RUN
+# ------------------------------------------------------------------
+if __name__ == "__main__":
+    init_db()
+    app.run(debug=True, host="0.0.0.0", port=5000)
