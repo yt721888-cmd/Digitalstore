@@ -5,7 +5,8 @@
   <div>
     <a class="btn btn-sm" href="{{ url_for('admin_products') }}">Products</a>
     <a class="btn btn-sm" href="{{ url_for('admin_orders') }}">Orders</a>
-    <a class="btn btn-sm" href="{{ url_for('admin_settings') }}">Settings</a>
+    <a class="btn btn-sm" href="{{ url_for('admin_settings') }}">Site Content & Settings</a>
+    <a class="btn btn-sm" href="{{ url_for('index') }}" target="_blank">View Store ↗</a>
     <a class="btn btn-sm btn-danger" href="{{ url_for('admin_logout') }}">Logout</a>
   </div>
 </div>
@@ -15,6 +16,7 @@
   <div class="card"><small style="color:var(--muted);">Total Orders</small><h2>{{ total_orders }}</h2></div>
   <div class="card"><small style="color:var(--muted);">Pending</small><h2 style="color:#fdcb6e;">{{ pending_orders }}</h2></div>
   <div class="card"><small style="color:var(--muted);">Approved</small><h2 style="color:#55efc4;">{{ approved_orders }}</h2></div>
+  <div class="card"><small style="color:var(--muted);">Rejected</small><h2 style="color:#ff6b6b;">{{ rejected_orders }}</h2></div>
   <div class="card"><small style="color:var(--muted);">Visitors</small><h2>{{ total_visitors }}</h2></div>
   <div class="card"><small style="color:var(--muted);">Page Views</small><h2>{{ total_views }}</h2></div>
   <div class="card"><small style="color:var(--muted);">Active Now</small><h2 id="active-users" style="color:#a29bfe;">{{ active_users }}</h2></div>
