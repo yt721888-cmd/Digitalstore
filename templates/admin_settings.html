@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+  <h2>Site Settings</h2>
+  <a class="btn btn-sm" href="{{ url_for('admin_dashboard') }}">← Dashboard</a>
+</div>
+
+<div class="card" style="max-width:640px;">
+  <form method="post">
+    <label>Site Name</label>
+    <input type="text" name="site_name" value="{{ settings.site_name }}">
+
+    <label>UPI ID</label>
+    <input type="text" name="upi_id" value="{{ settings.upi_id }}">
+
+    <label>UPI Display Name</label>
+    <input type="text" name="upi_name" value="{{ settings.upi_name }}">
+
+    <label>Contact Email</label>
+    <input type="email" name="contact_email" value="{{ settings.contact_email }}">
+
+    <label>Contact Phone</label>
+    <input type="text" name="contact_phone" value="{{ settings.contact_phone }}">
+
+    <label>Instagram (optional)</label>
+    <input type="text" name="contact_instagram" value="{{ settings.contact_instagram }}">
+
+    <label>WhatsApp (optional)</label>
+    <input type="text" name="contact_whatsapp" value="{{ settings.contact_whatsapp }}">
+
+    <button class="btn btn-success" type="submit">Save Settings</button>
+  </form>
+</div>
+
+<div class="card" style="max-width:640px;">
+  <h3>Current QR (auto-generated from UPI ID)</h3>
+  <img src="{{ qr }}" style="width:240px; height:240px;">
+  <p style="font-size:13px; color:#777;">
+    This QR automatically reflects the UPI ID saved above.
+  </p>
+</div>
+{% endblock %}
