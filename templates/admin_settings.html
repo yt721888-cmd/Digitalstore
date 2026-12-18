@@ -1,13 +1,35 @@
 {% extends "base.html" %}
 {% block content %}
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-  <h2>Site Settings</h2>
+  <h2>Website Content & Settings</h2>
   <a class="btn btn-sm" href="{{ url_for('admin_dashboard') }}">← Dashboard</a>
 </div>
 
-<div class="card" style="max-width:660px; margin-bottom:20px;">
-  <form method="post">
-    <label>Site Name</label>
+<form method="post">
+  <div class="card" style="margin-bottom:18px;">
+    <h3 style="margin-bottom:14px;">🏠 Homepage Texts</h3>
+    <label>Top Badge (small pill above headline)</label>
+    <input type="text" name="hero_badge" value="{{ settings.hero_badge }}">
+
+    <label>Main Headline (first part)</label>
+    <input type="text" name="hero_title" value="{{ settings.hero_title }}">
+
+    <label>Highlighted Word (gradient colored part)</label>
+    <input type="text" name="hero_highlight" value="{{ settings.hero_highlight }}">
+
+    <label>Subtitle / Tagline under headline</label>
+    <input type="text" name="hero_subtitle" value="{{ settings.hero_subtitle }}">
+
+    <label>Products Section Heading</label>
+    <input type="text" name="section_title" value="{{ settings.section_title }}">
+
+    <label>Footer Tagline</label>
+    <input type="text" name="footer_tagline" value="{{ settings.footer_tagline }}">
+  </div>
+
+  <div class="card" style="margin-bottom:18px;">
+    <h3 style="margin-bottom:14px;">💳 Payment & UPI</h3>
+    <label>Site Name (shown in header & browser tab)</label>
     <input type="text" name="site_name" value="{{ settings.site_name }}">
 
     <label>UPI ID</label>
@@ -16,29 +38,45 @@
     <label>UPI Display Name</label>
     <input type="text" name="upi_name" value="{{ settings.upi_name }}">
 
-    <label>Contact Email (leave blank to hide)</label>
-    <input type="email" name="contact_email" value="{{ settings.contact_email }}">
+    <label>Payment Page Instructions</label>
+    <textarea name="payment_instructions" rows="3">{{ settings.payment_instructions }}</textarea>
+  </div>
+
+  <div class="card" style="margin-bottom:18px;">
+    <h3 style="margin-bottom:14px;">📞 Contact Info (shown in footer with icons)</h3>
+    <label>Contact Email</label>
+    <input type="email" name="contact_email" value="{{ settings.contact_email }}" placeholder="Leave blank to hide">
 
     <label>Contact Phone</label>
-    <input type="text" name="contact_phone" value="{{ settings.contact_phone }}">
+    <input type="text" name="contact_phone" value="{{ settings.contact_phone }}" placeholder="Leave blank to hide">
 
-    <label>Instagram</label>
-    <input type="text" name="contact_instagram" value="{{ settings.contact_instagram }}">
+    <label>Telegram Username (without @, e.g. yourname or channel link username)</label>
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+      <svg viewBox="0 0 24 24" style="width:22px; height:22px; fill:#29b6f6; flex-shrink:0;">
+        <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
+      </svg>
+      <input type="text" name="contact_telegram" value="{{ settings.contact_telegram }}" placeholder="yourusername" style="margin-bottom:0;">
+    </div>
 
-    <label>WhatsApp</label>
-    <input type="text" name="contact_whatsapp" value="{{ settings.contact_whatsapp }}">
+    <label>Instagram Username (without @)</label>
+    <input type="text" name="contact_instagram" value="{{ settings.contact_instagram }}" placeholder="yourusername">
 
-    <button class="btn btn-success" type="submit">Save Settings</button>
-  </form>
-</div>
+    <label>WhatsApp Number (with country code, e.g. 919876543210)</label>
+    <input type="text" name="contact_whatsapp" value="{{ settings.contact_whatsapp }}" placeholder="919876543210">
+  </div>
 
-<div class="card" style="max-width:660px;">
+  <button class="btn btn-success" type="submit" style="font-size:16px; padding:14px 32px;">
+    💾 Save All Changes
+  </button>
+</form>
+
+<div class="card" style="max-width:660px; margin-top:22px;">
   <h3 style="margin-bottom:12px;">Live UPI QR Preview</h3>
   <div style="background:#fff; padding:14px; border-radius:12px; display:inline-block;">
     <img src="{{ qr }}" style="width:220px; height:220px; display:block;">
   </div>
   <p style="font-size:13px; color:var(--muted); margin-top:10px;">
-    This QR regenerates automatically from your UPI ID above.
+    QR updates automatically whenever you change the UPI ID above.
   </p>
 </div>
 {% endblock %}
