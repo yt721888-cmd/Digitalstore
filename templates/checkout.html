@@ -32,12 +32,7 @@
       <p style="margin:4px 0;"><strong>Amount:</strong> ₹{{ "%.2f"|format(order.amount) }}</p>
     </div>
 
-    <ol style="font-size:14px; color:var(--muted); padding-left:20px; line-height:1.9; margin-bottom:18px;">
-      <li>Scan the QR above or pay to <strong>{{ upi_id }}</strong> using any UPI app.</li>
-      <li>Pay the exact amount <strong>₹{{ "%.2f"|format(order.amount) }}</strong>.</li>
-      <li>Copy the <strong>UTR / Transaction ID</strong> from your UPI app.</li>
-      <li>Paste it below and submit.</li>
-    </ol>
+    <p style="font-size:14px; color:var(--muted); margin-bottom:16px;">{{ payment_instructions }}</p>
 
     <form method="post">
       <label>UTR / Transaction Reference</label>
