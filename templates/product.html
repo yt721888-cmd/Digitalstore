@@ -1,1 +1,16 @@
-
+{% extends "base.html" %}
+{% block content %}
+<div class="card" style="max-width:640px; margin:0 auto; animation: fadeUp 0.6s ease;">
+  {% if p.image %}
+    <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}"
+         style="width:100%; max-height:340px; object-fit:cover; border-radius:14px; margin-bottom:18px;">
+  {% endif %}
+  <h1 style="font-size:28px; margin-bottom:10px;">{{ p.title }}</h1>
+  <p style="color:var(--muted); line-height:1.6; margin-bottom:14px;">{{ p.description }}</p>
+  {% if p.delivery_note %}
+    <p style="font-size:14px; color:#a29bfe; margin-bottom:14px;">📦 {{ p.delivery_note }}</p>
+  {% endif %}
+  <div class="price" style="font-size:32px; margin:16px 0;">₹{{ "%.2f"|format(p.price) }}</div>
+  <a class="btn" href="{{ url_for('checkout', pid=p.id) }}" style="width:100%; font-size:16px;">Buy Now →</a>
+</div>
+{% endblock %}
