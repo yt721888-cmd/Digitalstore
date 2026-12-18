@@ -1,11 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="card" style="max-width:520px; margin:0 auto; text-align:center;">
-  <h2>✅ Payment Submitted!</h2>
-  <p>Your payment will be approved soon — please wait patiently.</p>
-  <p>We'll send your product to <strong>{{ order.buyer_email }}</strong> once approved.</p>
-  <p style="color:#777; font-size:13px;">Order #{{ order.id }} · UTR: {{ order.utr }}</p>
-  <p style="color:#777; font-size:13px;">Any questions? {{ contact_email }}</p>
+<div class="card" style="max-width:520px; margin:0 auto; text-align:center; animation: fadeUp 0.7s ease;">
+  <div style="font-size:64px; margin-bottom:10px; animation: pop 0.6s ease;">✅</div>
+  <h2 style="margin-bottom:10px;">Payment Submitted!</h2>
+  <p style="color:var(--muted); margin-bottom:10px;">
+    Payment will be approved soon — please wait patiently.
+  </p>
+  <p style="color:var(--muted); font-size:14px; margin-bottom:16px;">
+    Product will be sent to <strong>{{ order.buyer_email }}</strong> once approved.
+  </p>
+  <p style="color:var(--muted); font-size:13px; margin-bottom:20px;">
+    Order #{{ order.id }} · UTR: {{ order.utr }}
+  </p>
   <a class="btn" href="{{ url_for('index') }}">Back to Store</a>
 </div>
 {% endblock %}
