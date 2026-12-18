@@ -17,7 +17,9 @@ from werkzeug.utils import secure_filename
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
 DB_PATH = os.path.join(BASE_DIR, "store.db")
+
 ADMIN_PASSWORD = "1538"          # Admin password
+ADMIN_PANEL_PATH = "panel-1538"  # Private admin URL -> /panel-1538
 SECRET_KEY = "change-this-to-random-string-998877"
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -87,14 +89,25 @@ def init_db():
         visited_at TEXT
     )""")
 
+    # Full A-to-Z controllable site defaults
     defaults = {
+        "site_name": "Digital Store",
         "upi_id": "nephron-here@ptyes",
         "upi_name": "Digital Store",
-        "contact_email": "",          # Blank by default — add your own in Admin Settings
+        # Contact
+        "contact_email": "",
         "contact_phone": "",
+        "contact_telegram": "",       # Telegram username or link
         "contact_instagram": "",
         "contact_whatsapp": "",
-        "site_name": "Digital Store",
+        # Homepage texts
+        "hero_badge": "✨ 100% Instant Digital Delivery",
+        "hero_title": "Premium",
+        "hero_highlight": "Digital Products",
+        "hero_subtitle": "Instant access to reels bundles, presets & templates",
+        "section_title": "Our Digital Products",
+        "footer_tagline": "Thank you for shopping with us!",
+        "payment_instructions": "Scan the QR or pay to the UPI ID. After payment, paste your UTR / Transaction ID below."
     }
     for k, v in defaults.items():
         c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (k, v))
@@ -121,6 +134,10 @@ def set_setting(key, value):
     db.execute("INSERT INTO settings(key,value) VALUES(?,?) "
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
     db.commit()
+
+def get_all_settings():
+    rows = get_db().execute("SELECT key,value FROM settings").fetchall()
+    return {r["key"]: r["value"] for r in rows}
 
 # ------------------------------------------------------------------
 # QR GENERATOR
@@ -150,7 +167,7 @@ def make_upi_qr(upi_id, name="", amount=None):
 def track_visitor():
     if request.endpoint and request.endpoint.startswith("static"):
         return
-    if request.path.startswith("/admin") or request.path.startswith("/api"):
+    if request.path.startswith(f"/{ADMIN_PANEL_PATH}") or request.path.startswith("/api"):
         return
     try:
         db = get_db()
@@ -177,21 +194,13 @@ def admin_required(f):
     return wrapper
 
 # ------------------------------------------------------------------
-# PUBLIC ROUTES
+# PUBLIC STORE ROUTES (NO ADMIN LINK VISIBLE)
 # ------------------------------------------------------------------
 @app.route("/")
 def index():
     db = get_db()
     products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    return render_template(
-        "index.html",
-        products=products,
-        site_name=get_setting("site_name", "Digital Store"),
-        contact_email=get_setting("contact_email"),
-        contact_phone=get_setting("contact_phone"),
-        contact_instagram=get_setting("contact_instagram"),
-        contact_whatsapp=get_setting("contact_whatsapp")
-    )
+    return render_template("index.html", products=products, **get_all_settings())
 
 @app.route("/product/<int:pid>")
 def product(pid):
@@ -199,11 +208,7 @@ def product(pid):
     p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
     if not p:
         return "Product not found", 404
-    return render_template(
-        "product.html",
-        p=p,
-        site_name=get_setting("site_name", "Digital Store")
-    )
+    return render_template("product.html", p=p, **get_all_settings())
 
 @app.route("/checkout/<int:pid>", methods=["GET", "POST"])
 def checkout(pid):
@@ -225,15 +230,9 @@ def checkout(pid):
             (pid, email, name, p["price"], "pending", datetime.utcnow().isoformat())
         )
         db.commit()
-        order_id = cur.lastrowid
-        return redirect(url_for("pay", order_id=order_id))
+        return redirect(url_for("pay", order_id=cur.lastrowid))
 
-    return render_template(
-        "checkout.html",
-        pay_step=False,
-        p=p,
-        site_name=get_setting("site_name", "Digital Store")
-    )
+    return render_template("checkout.html", pay_step=False, p=p, **get_all_settings())
 
 @app.route("/pay/<int:order_id>", methods=["GET", "POST"])
 def pay(order_id):
@@ -258,14 +257,8 @@ def pay(order_id):
     qr = make_upi_qr(upi_id, upi_name, amount=order["amount"])
 
     return render_template(
-        "checkout.html",
-        pay_step=True,
-        order=order,
-        p=product,
-        upi_id=upi_id,
-        upi_name=upi_name,
-        qr=qr,
-        site_name=get_setting("site_name", "Digital Store")
+        "checkout.html", pay_step=True, order=order, p=product,
+        upi_id=upi_id, upi_name=upi_name, qr=qr, **get_all_settings()
     )
 
 @app.route("/thank-you/<int:order_id>")
@@ -274,34 +267,30 @@ def thank_you(order_id):
     order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     if not order:
         return "Order not found", 404
-    return render_template(
-        "thank_you.html",
-        order=order,
-        site_name=get_setting("site_name", "Digital Store"),
-        contact_email=get_setting("contact_email")
-    )
+    return render_template("thank_you.html", order=order, **get_all_settings())
 
 # ------------------------------------------------------------------
-# ADMIN AUTH
+# PRIVATE ADMIN PANEL (SECRET URL)
 # ------------------------------------------------------------------
-@app.route("/admin/login", methods=["GET", "POST"])
+@app.route(f"/{ADMIN_PANEL_PATH}", methods=["GET", "POST"])
 def admin_login():
+    if session.get("admin"):
+        return redirect(url_for("admin_dashboard"))
+
     if request.method == "POST":
         if request.form.get("password") == ADMIN_PASSWORD:
             session["admin"] = True
             return redirect(url_for("admin_dashboard"))
         flash("Wrong password", "error")
-    return render_template("admin_login.html", site_name=get_setting("site_name", "Digital Store"))
 
-@app.route("/admin/logout")
+    return render_template("admin_login.html", **get_all_settings())
+
+@app.route(f"/{ADMIN_PANEL_PATH}/logout")
 def admin_logout():
     session.pop("admin", None)
     return redirect(url_for("admin_login"))
 
-# ------------------------------------------------------------------
-# ADMIN DASHBOARD
-# ------------------------------------------------------------------
-@app.route("/admin")
+@app.route(f"/{ADMIN_PANEL_PATH}/dashboard")
 @admin_required
 def admin_dashboard():
     db = get_db()
@@ -309,14 +298,14 @@ def admin_dashboard():
     total_orders = db.execute("SELECT COUNT(*) c FROM orders").fetchone()["c"]
     pending_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='pending'").fetchone()["c"]
     approved_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='approved'").fetchone()["c"]
+    rejected_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='rejected'").fetchone()["c"]
 
     total_visitors = db.execute("SELECT COUNT(DISTINCT ip) c FROM visitors").fetchone()["c"]
     total_views = db.execute("SELECT COUNT(*) c FROM visitors").fetchone()["c"]
 
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
     active_users = db.execute(
-        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?",
-        (cutoff,)
+        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?", (cutoff,)
     ).fetchone()["c"]
 
     recent_orders = db.execute(
@@ -336,25 +325,22 @@ def admin_dashboard():
         total_orders=total_orders,
         pending_orders=pending_orders,
         approved_orders=approved_orders,
+        rejected_orders=rejected_orders,
         total_visitors=total_visitors,
         total_views=total_views,
         active_users=active_users,
         recent_orders=recent_orders,
         sales=sales,
-        site_name=get_setting("site_name", "Digital Store")
+        **get_all_settings()
     )
 
-# ------------------------------------------------------------------
-# ADMIN PRODUCTS
-# ------------------------------------------------------------------
-@app.route("/admin/products")
+@app.route(f"/{ADMIN_PANEL_PATH}/products")
 @admin_required
 def admin_products():
     products = get_db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    return render_template("admin_products.html", products=products,
-                           site_name=get_setting("site_name", "Digital Store"))
+    return render_template("admin_products.html", products=products, **get_all_settings())
 
-@app.route("/admin/products/add", methods=["POST"])
+@app.route(f"/{ADMIN_PANEL_PATH}/products/add", methods=["POST"])
 @admin_required
 def admin_product_add():
     title = request.form.get("title", "").strip()
@@ -379,7 +365,7 @@ def admin_product_add():
     flash("Product added successfully.", "success")
     return redirect(url_for("admin_products"))
 
-@app.route("/admin/products/update/<int:pid>", methods=["POST"])
+@app.route(f"/{ADMIN_PANEL_PATH}/products/update/<int:pid>", methods=["POST"])
 @admin_required
 def admin_product_update(pid):
     db = get_db()
@@ -406,7 +392,7 @@ def admin_product_update(pid):
     flash("Product updated.", "success")
     return redirect(url_for("admin_products"))
 
-@app.route("/admin/products/delete/<int:pid>", methods=["POST"])
+@app.route(f"/{ADMIN_PANEL_PATH}/products/delete/<int:pid>", methods=["POST"])
 @admin_required
 def admin_product_delete(pid):
     db = get_db()
@@ -415,10 +401,7 @@ def admin_product_delete(pid):
     flash("Product deleted.", "success")
     return redirect(url_for("admin_products"))
 
-# ------------------------------------------------------------------
-# ADMIN ORDERS
-# ------------------------------------------------------------------
-@app.route("/admin/orders")
+@app.route(f"/{ADMIN_PANEL_PATH}/orders")
 @admin_required
 def admin_orders():
     db = get_db()
@@ -426,10 +409,9 @@ def admin_orders():
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC"
     ).fetchall()
-    return render_template("admin_orders.html", orders=orders,
-                           site_name=get_setting("site_name", "Digital Store"))
+    return render_template("admin_orders.html", orders=orders, **get_all_settings())
 
-@app.route("/admin/orders/<int:oid>/approve", methods=["POST"])
+@app.route(f"/{ADMIN_PANEL_PATH}/orders/<int:oid>/approve", methods=["POST"])
 @admin_required
 def admin_order_approve(oid):
     db = get_db()
@@ -439,7 +421,7 @@ def admin_order_approve(oid):
     flash("Order approved.", "success")
     return redirect(url_for("admin_orders"))
 
-@app.route("/admin/orders/<int:oid>/reject", methods=["POST"])
+@app.route(f"/{ADMIN_PANEL_PATH}/orders/<int:oid>/reject", methods=["POST"])
 @admin_required
 def admin_order_reject(oid):
     db = get_db()
@@ -448,40 +430,35 @@ def admin_order_reject(oid):
     flash("Order rejected.", "success")
     return redirect(url_for("admin_orders"))
 
-# ------------------------------------------------------------------
-# ADMIN SETTINGS
-# ------------------------------------------------------------------
-@app.route("/admin/settings", methods=["GET", "POST"])
+@app.route(f"/{ADMIN_PANEL_PATH}/settings", methods=["GET", "POST"])
 @admin_required
 def admin_settings():
     if request.method == "POST":
-        for key in ["upi_id", "upi_name", "contact_email", "contact_phone",
-                    "contact_instagram", "contact_whatsapp", "site_name"]:
+        keys = [
+            "site_name", "upi_id", "upi_name",
+            "contact_email", "contact_phone", "contact_telegram",
+            "contact_instagram", "contact_whatsapp",
+            "hero_badge", "hero_title", "hero_highlight", "hero_subtitle",
+            "section_title", "footer_tagline", "payment_instructions"
+        ]
+        for key in keys:
             val = request.form.get(key, "").strip()
             set_setting(key, val)
-        flash("Settings saved. QR will auto-update.", "success")
+        flash("All settings saved. Website updated instantly.", "success")
         return redirect(url_for("admin_settings"))
 
-    settings = {k: get_setting(k) for k in [
-        "upi_id", "upi_name", "contact_email", "contact_phone",
-        "contact_instagram", "contact_whatsapp", "site_name"
-    ]}
-    qr = make_upi_qr(settings["upi_id"] or "nephron-here@ptyes",
-                     settings["upi_name"] or "Digital Store")
-    return render_template("admin_settings.html", settings=settings, qr=qr,
-                           site_name=get_setting("site_name", "Digital Store"))
+    settings = get_all_settings()
+    qr = make_upi_qr(settings.get("upi_id") or "nephron-here@ptyes",
+                     settings.get("upi_name") or "Digital Store")
+    return render_template("admin_settings.html", settings=settings, qr=qr, **settings)
 
-# ------------------------------------------------------------------
-# API
-# ------------------------------------------------------------------
 @app.route("/api/active")
 @admin_required
 def api_active():
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
     db = get_db()
     active = db.execute(
-        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?",
-        (cutoff,)
+        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?", (cutoff,)
     ).fetchone()["c"]
     return jsonify(active=active)
 
