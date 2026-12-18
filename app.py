@@ -17,8 +17,8 @@ from werkzeug.utils import secure_filename
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
 DB_PATH = os.path.join(BASE_DIR, "store.db")
-ADMIN_PASSWORD = "1538"          # <-- Admin password
-SECRET_KEY = "change-this-to-random-string"
+ADMIN_PASSWORD = "1538"          # Admin password
+SECRET_KEY = "change-this-to-random-string-998877"
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
@@ -36,8 +36,9 @@ app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB
 # ------------------------------------------------------------------
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH)
+        g.db = sqlite3.connect(DB_PATH, check_same_thread=False)
         g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA journal_mode=WAL;")
     return g.db
 
 @app.teardown_appcontext
@@ -47,7 +48,7 @@ def close_db(error):
         db.close()
 
 def init_db():
-    db = sqlite3.connect(DB_PATH)
+    db = sqlite3.connect(DB_PATH, check_same_thread=False)
     c = db.cursor()
 
     c.execute("""CREATE TABLE IF NOT EXISTS products (
@@ -89,8 +90,8 @@ def init_db():
     defaults = {
         "upi_id": "nephron-here@ptyes",
         "upi_name": "Digital Store",
-        "contact_email": "support@example.com",
-        "contact_phone": "+91 0000000000",
+        "contact_email": "",          # Blank by default — add your own in Admin Settings
+        "contact_phone": "",
         "contact_instagram": "",
         "contact_whatsapp": "",
         "site_name": "Digital Store",
@@ -98,14 +99,13 @@ def init_db():
     for k, v in defaults.items():
         c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (k, v))
 
-    # Seed one sample product
     row = c.execute("SELECT COUNT(*) FROM products").fetchone()
     if row and row[0] == 0:
         c.execute(
             "INSERT INTO products(title,description,price,image,delivery_note,created_at) "
             "VALUES (?,?,?,?,?,?)",
             ("Reel Bundle Pack",
-             "50+ trending reel templates + editing presets.",
+             "50+ trending reel templates + editing presets. Instant delivery after payment approval.",
              199.0, "", "Download link will be emailed after approval.",
              datetime.utcnow().isoformat())
         )
@@ -114,7 +114,7 @@ def init_db():
 
 def get_setting(key, default=""):
     row = get_db().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-    return row["value"] if row else default
+    return row["value"] if row and row["value"] is not None else default
 
 def set_setting(key, value):
     db = get_db()
@@ -126,7 +126,6 @@ def set_setting(key, value):
 # QR GENERATOR
 # ------------------------------------------------------------------
 def make_upi_qr(upi_id, name="", amount=None):
-    """Return base64-encoded PNG data URI for a UPI QR code."""
     params = f"pa={upi_id}"
     if name:
         params += f"&pn={name.replace(' ', '%20')}"
@@ -139,7 +138,7 @@ def make_upi_qr(upi_id, name="", amount=None):
                        error_correction=qrcode.constants.ERROR_CORRECT_M)
     qr.add_data(upi_uri)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
+    img = qr.make_image(fill_color="#1a1a2e", back_color="white")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
@@ -151,7 +150,7 @@ def make_upi_qr(upi_id, name="", amount=None):
 def track_visitor():
     if request.endpoint and request.endpoint.startswith("static"):
         return
-    if request.path.startswith("/admin"):
+    if request.path.startswith("/admin") or request.path.startswith("/api"):
         return
     try:
         db = get_db()
@@ -184,9 +183,15 @@ def admin_required(f):
 def index():
     db = get_db()
     products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    return render_template("index.html", products=products,
-                           site_name=get_setting("site_name"),
-                           contact_email=get_setting("contact_email"))
+    return render_template(
+        "index.html",
+        products=products,
+        site_name=get_setting("site_name", "Digital Store"),
+        contact_email=get_setting("contact_email"),
+        contact_phone=get_setting("contact_phone"),
+        contact_instagram=get_setting("contact_instagram"),
+        contact_whatsapp=get_setting("contact_whatsapp")
+    )
 
 @app.route("/product/<int:pid>")
 def product(pid):
@@ -194,8 +199,11 @@ def product(pid):
     p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
     if not p:
         return "Product not found", 404
-    return render_template("product.html", p=p,
-                           site_name=get_setting("site_name"))
+    return render_template(
+        "product.html",
+        p=p,
+        site_name=get_setting("site_name", "Digital Store")
+    )
 
 @app.route("/checkout/<int:pid>", methods=["GET", "POST"])
 def checkout(pid):
@@ -220,7 +228,12 @@ def checkout(pid):
         order_id = cur.lastrowid
         return redirect(url_for("pay", order_id=order_id))
 
-    return render_template("checkout.html", p=p, site_name=get_setting("site_name"))
+    return render_template(
+        "checkout.html",
+        pay_step=False,
+        p=p,
+        site_name=get_setting("site_name", "Digital Store")
+    )
 
 @app.route("/pay/<int:order_id>", methods=["GET", "POST"])
 def pay(order_id):
@@ -240,14 +253,19 @@ def pay(order_id):
         db.commit()
         return redirect(url_for("thank_you", order_id=order_id))
 
-    upi_id = get_setting("upi_id")
-    upi_name = get_setting("upi_name")
+    upi_id = get_setting("upi_id", "nephron-here@ptyes")
+    upi_name = get_setting("upi_name", "Digital Store")
     qr = make_upi_qr(upi_id, upi_name, amount=order["amount"])
 
     return render_template(
-        "checkout.html", pay_step=True, order=order, p=product,
-        upi_id=upi_id, upi_name=upi_name, qr=qr,
-        site_name=get_setting("site_name")
+        "checkout.html",
+        pay_step=True,
+        order=order,
+        p=product,
+        upi_id=upi_id,
+        upi_name=upi_name,
+        qr=qr,
+        site_name=get_setting("site_name", "Digital Store")
     )
 
 @app.route("/thank-you/<int:order_id>")
@@ -256,9 +274,12 @@ def thank_you(order_id):
     order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     if not order:
         return "Order not found", 404
-    return render_template("thank_you.html", order=order,
-                           site_name=get_setting("site_name"),
-                           contact_email=get_setting("contact_email"))
+    return render_template(
+        "thank_you.html",
+        order=order,
+        site_name=get_setting("site_name", "Digital Store"),
+        contact_email=get_setting("contact_email")
+    )
 
 # ------------------------------------------------------------------
 # ADMIN AUTH
@@ -270,7 +291,7 @@ def admin_login():
             session["admin"] = True
             return redirect(url_for("admin_dashboard"))
         flash("Wrong password", "error")
-    return render_template("admin_login.html")
+    return render_template("admin_login.html", site_name=get_setting("site_name", "Digital Store"))
 
 @app.route("/admin/logout")
 def admin_logout():
@@ -309,16 +330,19 @@ def admin_dashboard():
         "GROUP BY p.id ORDER BY cnt DESC"
     ).fetchall()
 
-    return render_template("admin_dashboard.html",
-                           total_products=total_products,
-                           total_orders=total_orders,
-                           pending_orders=pending_orders,
-                           approved_orders=approved_orders,
-                           total_visitors=total_visitors,
-                           total_views=total_views,
-                           active_users=active_users,
-                           recent_orders=recent_orders,
-                           sales=sales)
+    return render_template(
+        "admin_dashboard.html",
+        total_products=total_products,
+        total_orders=total_orders,
+        pending_orders=pending_orders,
+        approved_orders=approved_orders,
+        total_visitors=total_visitors,
+        total_views=total_views,
+        active_users=active_users,
+        recent_orders=recent_orders,
+        sales=sales,
+        site_name=get_setting("site_name", "Digital Store")
+    )
 
 # ------------------------------------------------------------------
 # ADMIN PRODUCTS
@@ -327,7 +351,8 @@ def admin_dashboard():
 @admin_required
 def admin_products():
     products = get_db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    return render_template("admin_products.html", products=products)
+    return render_template("admin_products.html", products=products,
+                           site_name=get_setting("site_name", "Digital Store"))
 
 @app.route("/admin/products/add", methods=["POST"])
 @admin_required
@@ -401,7 +426,8 @@ def admin_orders():
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC"
     ).fetchall()
-    return render_template("admin_orders.html", orders=orders)
+    return render_template("admin_orders.html", orders=orders,
+                           site_name=get_setting("site_name", "Digital Store"))
 
 @app.route("/admin/orders/<int:oid>/approve", methods=["POST"])
 @admin_required
@@ -432,8 +458,7 @@ def admin_settings():
         for key in ["upi_id", "upi_name", "contact_email", "contact_phone",
                     "contact_instagram", "contact_whatsapp", "site_name"]:
             val = request.form.get(key, "").strip()
-            if val or key in ("contact_instagram", "contact_whatsapp"):
-                set_setting(key, val)
+            set_setting(key, val)
         flash("Settings saved. QR will auto-update.", "success")
         return redirect(url_for("admin_settings"))
 
@@ -441,11 +466,13 @@ def admin_settings():
         "upi_id", "upi_name", "contact_email", "contact_phone",
         "contact_instagram", "contact_whatsapp", "site_name"
     ]}
-    qr = make_upi_qr(settings["upi_id"], settings["upi_name"])
-    return render_template("admin_settings.html", settings=settings, qr=qr)
+    qr = make_upi_qr(settings["upi_id"] or "nephron-here@ptyes",
+                     settings["upi_name"] or "Digital Store")
+    return render_template("admin_settings.html", settings=settings, qr=qr,
+                           site_name=get_setting("site_name", "Digital Store"))
 
 # ------------------------------------------------------------------
-# API (optional: useful for live active-user count)
+# API
 # ------------------------------------------------------------------
 @app.route("/api/active")
 @admin_required
@@ -459,12 +486,9 @@ def api_active():
     return jsonify(active=active)
 
 # ------------------------------------------------------------------
-# INIT DB ON IMPORT (CRITICAL FOR RENDER / GUNICORN)
+# INIT DB ON IMPORT
 # ------------------------------------------------------------------
 init_db()
 
-# ------------------------------------------------------------------
-# RUN
-# ------------------------------------------------------------------
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=5000)
