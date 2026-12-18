@@ -1,23 +1,31 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Our Digital Products</h2>
+<div style="text-align:center; margin-bottom:36px; animation: fadeUp 0.7s ease;">
+  <h1 style="font-size:clamp(28px,5vw,44px); font-weight:800; margin-bottom:10px;">
+    Premium <span style="background:linear-gradient(90deg,#a29bfe,#00d2d3); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">Digital Products</span>
+  </h1>
+  <p style="color:var(--muted); font-size:16px;">Instant access to reels bundles, presets & templates</p>
+</div>
+
 <div class="grid">
   {% for p in products %}
-    <div class="product-card">
+    <div class="product-card" style="animation-delay: {{ loop.index0 * 0.1 }}s;">
       {% if p.image %}
-        <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}">
+        <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}" alt="{{ p.title }}">
       {% else %}
-        <img src="https://via.placeholder.com/400x200?text=No+Image">
+        <img src="https://via.placeholder.com/600x400/1a1a40/a29bfe?text={{ p.title[:15]|urlencode }}" alt="{{ p.title }}">
       {% endif %}
       <div class="body">
-        <h3 style="margin:0 0 8px;">{{ p.title }}</h3>
-        <p style="color:#666; font-size:14px;">{{ p.description[:100] }}{% if p.description|length > 100 %}…{% endif %}</p>
+        <h3>{{ p.title }}</h3>
+        <p>{{ p.description[:90] }}{% if p.description|length > 90 %}…{% endif %}</p>
         <div class="price">₹{{ "%.2f"|format(p.price) }}</div>
-        <a class="btn" href="{{ url_for('product', pid=p.id) }}" style="margin-top:10px;">View & Buy</a>
+        <a class="btn" href="{{ url_for('product', pid=p.id) }}" style="width:100%;">View & Buy →</a>
       </div>
     </div>
   {% else %}
-    <p>No products yet. Add them from the admin panel.</p>
+    <div class="card" style="grid-column:1/-1; text-align:center;">
+      <p>No products yet. Add products from the Admin panel.</p>
+    </div>
   {% endfor %}
 </div>
 {% endblock %}
