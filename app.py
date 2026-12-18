@@ -3,11 +3,11 @@ import sqlite3
 import qrcode
 import io
 import base64
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from flask import (
     Flask, render_template, request, redirect, url_for,
-    session, flash, send_from_directory, g, jsonify
+    session, flash, g, jsonify
 )
 from werkzeug.utils import secure_filename
 
@@ -22,7 +22,11 @@ SECRET_KEY = "change-this-to-random-string"
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder=os.path.join(BASE_DIR, "templates"),
+    static_folder=os.path.join(BASE_DIR, "static")
+)
 app.config["SECRET_KEY"] = SECRET_KEY
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB
@@ -95,8 +99,8 @@ def init_db():
         c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (k, v))
 
     # Seed one sample product
-    c.execute("SELECT COUNT(*) FROM products").fetchone()
-    if c.fetchone()[0] == 0:
+    row = c.execute("SELECT COUNT(*) FROM products").fetchone()
+    if row and row[0] == 0:
         c.execute(
             "INSERT INTO products(title,description,price,image,delivery_note,created_at) "
             "VALUES (?,?,?,?,?,?)",
@@ -145,7 +149,6 @@ def make_upi_qr(upi_id, name="", amount=None):
 # ------------------------------------------------------------------
 @app.before_request
 def track_visitor():
-    # Only count page views, ignore static files
     if request.endpoint and request.endpoint.startswith("static"):
         return
     if request.path.startswith("/admin"):
@@ -208,7 +211,6 @@ def checkout(pid):
             flash("Please enter a valid email address.", "error")
             return redirect(url_for("checkout", pid=pid))
 
-        # Create the order (pending)
         cur = db.execute(
             "INSERT INTO orders(product_id,buyer_email,buyer_name,amount,status,created_at) "
             "VALUES(?,?,?,?,?,?)",
@@ -287,25 +289,20 @@ def admin_dashboard():
     pending_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='pending'").fetchone()["c"]
     approved_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='approved'").fetchone()["c"]
 
-    # Unique visitors ever
     total_visitors = db.execute("SELECT COUNT(DISTINCT ip) c FROM visitors").fetchone()["c"]
     total_views = db.execute("SELECT COUNT(*) c FROM visitors").fetchone()["c"]
 
-    # Active in last 5 minutes
-    from datetime import timedelta
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
     active_users = db.execute(
         "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?",
         (cutoff,)
     ).fetchone()["c"]
 
-    # Recent orders
     recent_orders = db.execute(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC LIMIT 10"
     ).fetchall()
 
-    # Sales per product
     sales = db.execute(
         "SELECT p.title, COUNT(o.id) cnt, COALESCE(SUM(o.amount),0) rev "
         "FROM products p LEFT JOIN orders o ON o.product_id=p.id AND o.status='approved' "
@@ -453,7 +450,6 @@ def admin_settings():
 @app.route("/api/active")
 @admin_required
 def api_active():
-    from datetime import timedelta
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
     db = get_db()
     active = db.execute(
@@ -463,8 +459,12 @@ def api_active():
     return jsonify(active=active)
 
 # ------------------------------------------------------------------
+# INIT DB ON IMPORT (CRITICAL FOR RENDER / GUNICORN)
+# ------------------------------------------------------------------
+init_db()
+
+# ------------------------------------------------------------------
 # RUN
 # ------------------------------------------------------------------
 if __name__ == "__main__":
-    init_db()
     app.run(debug=True, host="0.0.0.0", port=5000)
