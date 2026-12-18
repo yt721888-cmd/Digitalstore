@@ -38,9 +38,12 @@ app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB
 # ------------------------------------------------------------------
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH, check_same_thread=False)
+        g.db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=20)
         g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA journal_mode=WAL;")
+        try:
+            g.db.execute("PRAGMA journal_mode=WAL;")
+        except Exception:
+            pass
     return g.db
 
 @app.teardown_appcontext
@@ -50,7 +53,7 @@ def close_db(error):
         db.close()
 
 def init_db():
-    db = sqlite3.connect(DB_PATH, check_same_thread=False)
+    db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=20)
     c = db.cursor()
 
     c.execute("""CREATE TABLE IF NOT EXISTS products (
@@ -72,8 +75,7 @@ def init_db():
         utr TEXT,
         status TEXT DEFAULT 'pending',
         created_at TEXT,
-        approved_at TEXT,
-        FOREIGN KEY(product_id) REFERENCES products(id)
+        approved_at TEXT
     )""")
 
     c.execute("""CREATE TABLE IF NOT EXISTS settings (
@@ -89,18 +91,15 @@ def init_db():
         visited_at TEXT
     )""")
 
-    # Full A-to-Z controllable site defaults
     defaults = {
         "site_name": "Digital Store",
         "upi_id": "nephron-here@ptyes",
         "upi_name": "Digital Store",
-        # Contact
         "contact_email": "",
         "contact_phone": "",
-        "contact_telegram": "",       # Telegram username or link
+        "contact_telegram": "",
         "contact_instagram": "",
         "contact_whatsapp": "",
-        # Homepage texts
         "hero_badge": "✨ 100% Instant Digital Delivery",
         "hero_title": "Premium",
         "hero_highlight": "Digital Products",
@@ -126,8 +125,11 @@ def init_db():
     db.close()
 
 def get_setting(key, default=""):
-    row = get_db().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-    return row["value"] if row and row["value"] is not None else default
+    try:
+        row = get_db().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row and row["value"] is not None else default
+    except Exception:
+        return default
 
 def set_setting(key, value):
     db = get_db()
@@ -136,29 +138,55 @@ def set_setting(key, value):
     db.commit()
 
 def get_all_settings():
-    rows = get_db().execute("SELECT key,value FROM settings").fetchall()
-    return {r["key"]: r["value"] for r in rows}
+    try:
+        rows = get_db().execute("SELECT key,value FROM settings").fetchall()
+        d = {r["key"]: r["value"] for r in rows}
+    except Exception:
+        d = {}
+    defaults = {
+        "site_name": "Digital Store",
+        "upi_id": "nephron-here@ptyes",
+        "upi_name": "Digital Store",
+        "contact_email": "",
+        "contact_phone": "",
+        "contact_telegram": "",
+        "contact_instagram": "",
+        "contact_whatsapp": "",
+        "hero_badge": "✨ 100% Instant Digital Delivery",
+        "hero_title": "Premium",
+        "hero_highlight": "Digital Products",
+        "hero_subtitle": "Instant access to reels bundles, presets & templates",
+        "section_title": "Our Digital Products",
+        "footer_tagline": "Thank you for shopping with us!",
+        "payment_instructions": "Scan the QR or pay to the UPI ID. After payment, paste your UTR / Transaction ID below."
+    }
+    for k, v in defaults.items():
+        d.setdefault(k, v)
+    return d
 
 # ------------------------------------------------------------------
 # QR GENERATOR
 # ------------------------------------------------------------------
 def make_upi_qr(upi_id, name="", amount=None):
-    params = f"pa={upi_id}"
-    if name:
-        params += f"&pn={name.replace(' ', '%20')}"
-    if amount:
-        params += f"&am={amount}"
-    params += "&cu=INR"
-    upi_uri = f"upi://pay?{params}"
+    try:
+        params = f"pa={upi_id}"
+        if name:
+            params += f"&pn={name.replace(' ', '%20')}"
+        if amount:
+            params += f"&am={amount}"
+        params += "&cu=INR"
+        upi_uri = f"upi://pay?{params}"
 
-    qr = qrcode.QRCode(version=None, box_size=10, border=4,
-                       error_correction=qrcode.constants.ERROR_CORRECT_M)
-    qr.add_data(upi_uri)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="#1a1a2e", back_color="white")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        qr = qrcode.QRCode(version=None, box_size=10, border=4,
+                           error_correction=qrcode.constants.ERROR_CORRECT_M)
+        qr.add_data(upi_uri)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#1a1a2e", back_color="white")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return ""
 
 # ------------------------------------------------------------------
 # VISITOR TRACKING
@@ -194,12 +222,17 @@ def admin_required(f):
     return wrapper
 
 # ------------------------------------------------------------------
-# PUBLIC STORE ROUTES (NO ADMIN LINK VISIBLE)
+# PUBLIC ROUTES
 # ------------------------------------------------------------------
 @app.route("/")
 def index():
-    db = get_db()
-    products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    try:
+        db = get_db()
+        products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    except Exception:
+        init_db()
+        db = get_db()
+        products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
     return render_template("index.html", products=products, **get_all_settings())
 
 @app.route("/product/<int:pid>")
@@ -224,13 +257,24 @@ def checkout(pid):
             flash("Please enter a valid email address.", "error")
             return redirect(url_for("checkout", pid=pid))
 
-        cur = db.execute(
-            "INSERT INTO orders(product_id,buyer_email,buyer_name,amount,status,created_at) "
-            "VALUES(?,?,?,?,?,?)",
-            (pid, email, name, p["price"], "pending", datetime.utcnow().isoformat())
-        )
-        db.commit()
-        return redirect(url_for("pay", order_id=cur.lastrowid))
+        try:
+            cur = db.execute(
+                "INSERT INTO orders(product_id,buyer_email,buyer_name,amount,status,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (pid, email, name, float(p["price"]), "pending", datetime.utcnow().isoformat())
+            )
+            db.commit()
+            order_id = cur.lastrowid
+            if not order_id:
+                order_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+            return redirect(url_for("pay", order_id=order_id))
+        except Exception as e:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            flash(f"Could not create order: {e}", "error")
+            return redirect(url_for("checkout", pid=pid))
 
     return render_template("checkout.html", pay_step=False, p=p, **get_all_settings())
 
@@ -242,6 +286,8 @@ def pay(order_id):
         return "Order not found", 404
     product = db.execute("SELECT * FROM products WHERE id=?",
                          (order["product_id"],)).fetchone()
+    if not product:
+        return "Product not found", 404
 
     if request.method == "POST":
         utr = request.form.get("utr", "").strip()
@@ -270,7 +316,7 @@ def thank_you(order_id):
     return render_template("thank_you.html", order=order, **get_all_settings())
 
 # ------------------------------------------------------------------
-# PRIVATE ADMIN PANEL (SECRET URL)
+# PRIVATE ADMIN PANEL
 # ------------------------------------------------------------------
 @app.route(f"/{ADMIN_PANEL_PATH}", methods=["GET", "POST"])
 def admin_login():
@@ -465,7 +511,10 @@ def api_active():
 # ------------------------------------------------------------------
 # INIT DB ON IMPORT
 # ------------------------------------------------------------------
-init_db()
+try:
+    init_db()
+except Exception as e:
+    print("DB INIT ERROR:", e)
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=5000)
