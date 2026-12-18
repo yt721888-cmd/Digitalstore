@@ -6,41 +6,38 @@
 </div>
 
 <div class="card">
-  <table style="width:100%; border-collapse:collapse; font-size:14px;">
-    <tr style="text-align:left; background:#f5f6fa;">
-      <th style="padding:8px;">#</th><th>Product</th><th>Buyer</th><th>Email</th>
-      <th>Amount</th><th>UTR</th><th>Status</th><th>Date</th><th>Actions</th>
-    </tr>
-    {% for o in orders %}
-      <tr style="border-top:1px solid #eee;">
-        <td style="padding:8px;">{{ o.id }}</td>
-        <td>{{ o.title }}</td>
-        <td>{{ o.buyer_name or "-" }}</td>
-        <td>{{ o.buyer_email }}</td>
-        <td>₹{{ "%.2f"|format(o.amount) }}</td>
-        <td>{{ o.utr or "-" }}</td>
-        <td>
-          {% if o.status == "approved" %}<span style="color:#27ae60;">approved</span>
-          {% elif o.status == "rejected" %}<span style="color:#e74c3c;">rejected</span>
-          {% else %}<span style="color:#f39c12;">pending</span>{% endif %}
-        </td>
-        <td>{{ o.created_at[:19] }}</td>
-        <td>
-          {% if o.status == "pending" %}
-            <form method="post" action="{{ url_for('admin_order_approve', oid=o.id) }}"
-                  style="display:inline;">
-              <button class="btn btn-success btn-sm" type="submit">Approve</button>
-            </form>
-            <form method="post" action="{{ url_for('admin_order_reject', oid=o.id) }}"
-                  style="display:inline;">
-              <button class="btn btn-danger btn-sm" type="submit">Reject</button>
-            </form>
-          {% else %}—{% endif %}
-        </td>
-      </tr>
-    {% else %}
-      <tr><td colspan="9">No orders yet.</td></tr>
-    {% endfor %}
-  </table>
+  <div style="overflow-x:auto;">
+    <table>
+      <tr><th>#</th><th>Product</th><th>Buyer</th><th>Email</th><th>Amount</th><th>UTR</th><th>Status</th><th>Date</th><th>Actions</th></tr>
+      {% for o in orders %}
+        <tr>
+          <td>{{ o.id }}</td>
+          <td>{{ o.title }}</td>
+          <td>{{ o.buyer_name or "-" }}</td>
+          <td>{{ o.buyer_email }}</td>
+          <td>₹{{ "%.2f"|format(o.amount) }}</td>
+          <td>{{ o.utr or "-" }}</td>
+          <td>
+            {% if o.status == "approved" %}<span style="color:#55efc4;">✅ approved</span>
+            {% elif o.status == "rejected" %}<span style="color:#ff6b6b;">❌ rejected</span>
+            {% else %}<span style="color:#fdcb6e;">⏳ pending</span>{% endif %}
+          </td>
+          <td>{{ o.created_at[:19] }}</td>
+          <td>
+            {% if o.status == "pending" %}
+              <form method="post" action="{{ url_for('admin_order_approve', oid=o.id) }}" style="display:inline;">
+                <button class="btn btn-success btn-sm" type="submit">Approve</button>
+              </form>
+              <form method="post" action="{{ url_for('admin_order_reject', oid=o.id) }}" style="display:inline;">
+                <button class="btn btn-danger btn-sm" type="submit">Reject</button>
+              </form>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="9">No orders yet.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
 </div>
 {% endblock %}
