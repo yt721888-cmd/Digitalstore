@@ -1,48 +1,48 @@
 {% extends "base.html" %}
 {% block content %}
 {% if not pay_step %}
-  <!-- STEP 1: enter email -->
-  <div class="card" style="max-width:500px; margin:0 auto;">
-    <h2>{{ p.title }}</h2>
-    <p>Amount: <strong>₹{{ "%.2f"|format(p.price) }}</strong></p>
-    <p>Enter your email — the product will be delivered here after payment is approved.</p>
+  <div class="card" style="max-width:520px; margin:0 auto; animation: fadeUp 0.6s ease;">
+    <h2 style="margin-bottom:12px;">{{ p.title }}</h2>
+    <p style="color:var(--muted); margin-bottom:14px;">Amount: <strong style="color:#55efc4; font-size:20px;">₹{{ "%.2f"|format(p.price) }}</strong></p>
+    <p style="color:var(--muted); font-size:14px; margin-bottom:16px;">
+      Enter your email — your product will be delivered here after payment approval.
+    </p>
     <form method="post">
-      <label>Full Name</label>
-      <input type="text" name="name" placeholder="Your name" required>
+      <label>Your Name</label>
+      <input type="text" name="name" placeholder="John Doe" required>
       <label>Email Address</label>
       <input type="email" name="email" placeholder="you@example.com" required>
-      <button class="btn" type="submit">Proceed to Payment</button>
+      <button class="btn" type="submit" style="width:100%;">Proceed to Payment →</button>
     </form>
   </div>
 {% else %}
-  <!-- STEP 2: show UPI + QR -->
-  <div class="card" style="max-width:600px; margin:0 auto;">
-    <h2>Pay ₹{{ "%.2f"|format(order.amount) }}</h2>
-    <p>Order #{{ order.id }} · {{ order.buyer_email }}</p>
+  <div class="card" style="max-width:600px; margin:0 auto; animation: fadeUp 0.6s ease;">
+    <h2 style="margin-bottom:6px;">Pay ₹{{ "%.2f"|format(order.amount) }}</h2>
+    <p style="color:var(--muted); font-size:13px; margin-bottom:18px;">
+      Order #{{ order.id }} · {{ order.buyer_email }}
+    </p>
 
-    <div style="text-align:center;">
-      <img src="{{ qr }}" alt="UPI QR" style="width:260px; height:260px;">
-      <p style="margin-top:6px;">Scan with any UPI app</p>
+    <div style="text-align:center; background:#fff; padding:14px; border-radius:14px; margin-bottom:16px; display:inline-block;">
+      <img src="{{ qr }}" alt="UPI QR" style="width:240px; height:240px; display:block;">
     </div>
 
-    <div style="background:#f5f6fa; padding:12px; border-radius:8px; margin:14px 0;">
+    <div style="background:rgba(255,255,255,0.07); padding:14px; border-radius:12px; margin-bottom:16px;">
       <p style="margin:4px 0;"><strong>UPI ID:</strong> {{ upi_id }}</p>
       <p style="margin:4px 0;"><strong>Name:</strong> {{ upi_name }}</p>
       <p style="margin:4px 0;"><strong>Amount:</strong> ₹{{ "%.2f"|format(order.amount) }}</p>
     </div>
 
-    <ol style="font-size:14px; color:#444;">
-      <li>Open your UPI app (PhonePe, GPay, Paytm…)</li>
-      <li>Scan the QR above or send to <strong>{{ upi_id }}</strong></li>
-      <li>Pay the exact amount shown</li>
-      <li>Copy the <strong>UTR / Transaction Reference</strong> from your app</li>
-      <li>Paste it below and submit</li>
+    <ol style="font-size:14px; color:var(--muted); padding-left:20px; line-height:1.9; margin-bottom:18px;">
+      <li>Scan the QR above or pay to <strong>{{ upi_id }}</strong> using any UPI app.</li>
+      <li>Pay the exact amount <strong>₹{{ "%.2f"|format(order.amount) }}</strong>.</li>
+      <li>Copy the <strong>UTR / Transaction ID</strong> from your UPI app.</li>
+      <li>Paste it below and submit.</li>
     </ol>
 
     <form method="post">
       <label>UTR / Transaction Reference</label>
       <input type="text" name="utr" placeholder="e.g. 123456789012" required>
-      <button class="btn btn-success" type="submit">Submit Payment Proof</button>
+      <button class="btn btn-success" type="submit" style="width:100%;">Submit Payment Proof ✓</button>
     </form>
   </div>
 {% endif %}
