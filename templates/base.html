@@ -7,11 +7,7 @@
 <style>
   :root {
     --primary: #6c5ce7;
-    --primary-dark: #4834d4;
     --accent: #00d2d3;
-    --bg: #0f0c29;
-    --bg2: #302b63;
-    --bg3: #24243e;
     --card: rgba(255, 255, 255, 0.08);
     --text: #ffffff;
     --muted: #b8b8d0;
@@ -37,7 +33,6 @@
   a { color: var(--accent); text-decoration: none; transition: 0.3s; }
   a:hover { color: #fff; }
 
-  /* Floating particles */
   .bg-bubbles {
     position: fixed; top: 0; left: 0; width: 100%; height: 100%;
     z-index: 0; pointer-events: none; overflow: hidden;
@@ -67,7 +62,7 @@
     backdrop-filter: blur(14px);
     border-bottom: 1px solid rgba(255,255,255,0.08);
     padding: 14px 24px;
-    display: flex; justify-content: space-between; align-items: center;
+    display: flex; justify-content: center; align-items: center;
     animation: slideDown 0.6s ease;
   }
   @keyframes slideDown {
@@ -75,7 +70,7 @@
     to { transform: translateY(0); opacity: 1; }
   }
   header .logo {
-    font-size: 22px; font-weight: 800;
+    font-size: 24px; font-weight: 800;
     background: linear-gradient(90deg, #a29bfe, #00d2d3, #fd79a8);
     background-size: 200% auto;
     -webkit-background-clip: text;
@@ -83,14 +78,6 @@
     animation: shine 3s linear infinite;
   }
   @keyframes shine { to { background-position: 200% center; } }
-  .admin-link {
-    font-size: 13px; padding: 7px 16px;
-    border: 1px solid rgba(255,255,255,0.2);
-    border-radius: 50px;
-    color: #fff;
-    background: rgba(255,255,255,0.06);
-  }
-  .admin-link:hover { background: var(--primary); border-color: var(--primary); }
 
   .container {
     max-width: 1150px; margin: 36px auto;
@@ -109,6 +96,11 @@
     from { opacity: 0; transform: translateY(30px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  @keyframes pop {
+    0% { transform: scale(0.5); opacity: 0; }
+    70% { transform: scale(1.15); }
+    100% { transform: scale(1); opacity: 1; }
+  }
 
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -119,14 +111,10 @@
     transition: transform 0.25s, box-shadow 0.25s;
     box-shadow: 0 4px 15px rgba(108, 92, 231, 0.4);
   }
-  .btn:hover {
-    transform: translateY(-3px) scale(1.03);
-    box-shadow: 0 8px 25px rgba(108, 92, 231, 0.65);
-    color: #fff;
-  }
+  .btn:hover { transform: translateY(-3px) scale(1.03); box-shadow: 0 8px 25px rgba(108, 92, 231, 0.65); color: #fff; }
   .btn:active { transform: scale(0.97); }
-  .btn-danger { background: linear-gradient(135deg, #ff6b6b, #ee5253); box-shadow: 0 4px 15px rgba(238,82,83,0.4); }
-  .btn-success { background: linear-gradient(135deg, #00b894, #55efc4); color: #04231b; box-shadow: 0 4px 15px rgba(0,184,148,0.4); }
+  .btn-danger { background: linear-gradient(135deg, #ff6b6b, #ee5253); }
+  .btn-success { background: linear-gradient(135deg, #00b894, #55efc4); color: #04231b; }
   .btn-sm { padding: 7px 15px; font-size: 13px; }
 
   input, textarea, select {
@@ -138,8 +126,7 @@
     color: #fff; transition: 0.3s;
   }
   input:focus, textarea:focus {
-    outline: none;
-    border-color: var(--accent);
+    outline: none; border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(0,210,211,0.2);
     background: rgba(255,255,255,0.1);
   }
@@ -158,28 +145,32 @@
     transition: transform 0.35s, box-shadow 0.35s;
     animation: fadeUp 0.6s ease both;
   }
-  .product-card:hover {
-    transform: translateY(-8px);
-    box-shadow: 0 16px 40px rgba(108, 92, 231, 0.4);
-    border-color: rgba(162, 155, 254, 0.5);
-  }
-  .product-card img {
-    width: 100%; height: 200px; object-fit: cover;
-    background: rgba(255,255,255,0.05);
-    transition: transform 0.5s;
-  }
+  .product-card:hover { transform: translateY(-8px); box-shadow: 0 16px 40px rgba(108, 92, 231, 0.4); border-color: rgba(162, 155, 254, 0.5); }
+  .product-card img { width: 100%; height: 200px; object-fit: cover; background: rgba(255,255,255,0.05); transition: transform 0.5s; }
   .product-card:hover img { transform: scale(1.06); }
   .product-card .body { padding: 18px; display: flex; flex-direction: column; flex: 1; }
-  .product-card h3 { font-size: 18px; margin-bottom: 8px; }
-  .product-card p { color: var(--muted); font-size: 14px; flex: 1; }
   .price { font-size: 22px; font-weight: 800; color: #55efc4; margin: 10px 0; }
 
   footer {
-    text-align: center; padding: 24px; color: var(--muted);
-    font-size: 13px; border-top: 1px solid rgba(255,255,255,0.08);
+    text-align: center; padding: 30px 20px;
+    color: var(--muted); font-size: 14px;
+    border-top: 1px solid rgba(255,255,255,0.08);
     position: relative; z-index: 2;
   }
-  footer a { color: var(--accent); }
+  .contact-row {
+    display: flex; flex-wrap: wrap; justify-content: center;
+    gap: 14px; margin-top: 14px;
+  }
+  .contact-icon {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+    padding: 8px 15px; border-radius: 50px;
+    font-size: 13px; color: #fff;
+    transition: 0.3s;
+  }
+  .contact-icon:hover { transform: translateY(-3px); background: rgba(108,92,231,0.35); }
+  .contact-icon svg { width: 16px; height: 16px; fill: currentColor; }
 
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { padding: 10px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.08); }
@@ -194,7 +185,6 @@
 
 <header>
   <a href="{{ url_for('index') }}" class="logo">{{ site_name or "Digital Store" }}</a>
-  <a href="{{ url_for('admin_login') }}" class="admin-link">Admin</a>
 </header>
 
 <div class="container">
@@ -207,9 +197,39 @@
 </div>
 
 <footer>
-  &copy; {{ site_name or "Digital Store" }}
-  {% if contact_email %} · <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}
-  {% if contact_phone %} · {{ contact_phone }}{% endif %}
+  <div>{{ footer_tagline or "" }}</div>
+  <div class="contact-row">
+    {% if contact_email %}
+      <a class="contact-icon" href="mailto:{{ contact_email }}">
+        <svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg>
+        {{ contact_email }}
+      </a>
+    {% endif %}
+    {% if contact_phone %}
+      <a class="contact-icon" href="tel:{{ contact_phone }}">
+        <svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z"/></svg>
+        {{ contact_phone }}
+      </a>
+    {% endif %}
+    {% if contact_telegram %}
+      <a class="contact-icon" href="https://t.me/{{ contact_telegram|replace('@','') }}" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
+        Telegram
+      </a>
+    {% endif %}
+    {% if contact_instagram %}
+      <a class="contact-icon" href="https://instagram.com/{{ contact_instagram|replace('@','') }}" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24"><path d="M7.8 2h8.4A5.8 5.8 0 0 1 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8A5.8 5.8 0 0 1 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2zm0 2A3.8 3.8 0 0 0 4 7.8v8.4A3.8 3.8 0 0 0 7.8 20h8.4a3.8 3.8 0 0 0 3.8-3.8V7.8A3.8 3.8 0 0 0 16.2 4H7.8zm4.2 3.2a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6zm0 2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zm5.2-2.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z"/></svg>
+        Instagram
+      </a>
+    {% endif %}
+    {% if contact_whatsapp %}
+      <a class="contact-icon" href="https://wa.me/{{ contact_whatsapp|replace(' ','')|replace('+','') }}" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.8 14.16c-.24.68-1.4 1.3-1.94 1.35-.54.05-1.04.24-3.5-.73-2.46-.96-4.02-3.44-4.14-3.6-.12-.16-.98-1.3-.98-2.48 0-1.18.62-1.76.84-2 .22-.24.48-.3.64-.3h.46c.15 0 .35-.06.54.42.2.48.68 1.66.74 1.78.06.12.1.26.02.42-.08.16-.12.26-.24.4l-.36.42c-.12.12-.24.26-.1.5.14.24.62 1.02 1.32 1.65.9.8 1.66 1.05 1.9 1.17.24.12.38.1.52-.06.14-.16.6-.7.76-.94.16-.24.32-.2.54-.12.22.08 1.4.66 1.64.78.24.12.4.18.46.28.06.1.06.58-.18 1.26z"/></svg>
+        WhatsApp
+      </a>
+    {% endif %}
+  </div>
 </footer>
 </body>
 </html>
