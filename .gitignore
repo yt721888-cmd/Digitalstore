@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+store.db
+store.db-*
+*.db
+static/uploads/*
+!static/uploads/.gitkeep
+templates/custom/*
+!templates/custom/.gitkeep
+.env
