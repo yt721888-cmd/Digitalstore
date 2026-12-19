@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block content %}
-<div style="text-align:center; margin-bottom:36px; animation: fadeUp 0.7s ease;">
+<div style="text-align:center; margin-bottom:36px;">
   {% if hero_badge %}
-    <div style="display:inline-block; background:rgba(108,92,231,0.25); border:1px solid rgba(162,155,254,0.4); padding:6px 16px; border-radius:50px; font-size:13px; margin-bottom:14px;">
+    <div style="display:inline-block; background:rgba(108,92,231,0.25); padding:6px 16px; border-radius:50px; font-size:13px; margin-bottom:14px;">
       {{ hero_badge }}
     </div>
   {% endif %}
   <h1 style="font-size:clamp(28px,5vw,44px); font-weight:800; margin-bottom:10px;">
     {{ hero_title }}
-    <span style="background:linear-gradient(90deg,#a29bfe,#00d2d3); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">
+    <span style="background:linear-gradient(90deg, {{ highlight_color or '#a29bfe' }}, {{ highlight_color2 or '#00d2d3' }}); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">
       {{ hero_highlight }}
     </span>
   </h1>
@@ -21,15 +21,15 @@
 
 <div class="grid">
   {% for p in products %}
-    <div class="product-card" style="animation-delay: {{ loop.index0 * 0.1 }}s;">
+    <div class="product-card">
       {% if p.image %}
-        <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}" alt="{{ p.title }}">
+        <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}">
       {% else %}
-        <img src="https://via.placeholder.com/600x400/1a1a40/a29bfe?text={{ p.title[:15]|urlencode }}" alt="{{ p.title }}">
+        <img src="https://via.placeholder.com/600x400/1a1a40/a29bfe?text={{ p.title[:15]|urlencode }}">
       {% endif %}
       <div class="body">
         <h3>{{ p.title }}</h3>
-        <p style="color:var(--muted); font-size:14px; flex:1;">{{ p.description[:90] }}{% if p.description|length > 90 %}…{% endif %}</p>
+        <p style="color:var(--muted); font-size:14px; flex:1;">{{ p.description[:90] }}{% if p.description and p.description|length > 90 %}…{% endif %}</p>
         <div class="price">₹{{ "%.2f"|format(p.price) }}</div>
         <a class="btn" href="{{ url_for('product', pid=p.id) }}" style="width:100%;">View & Buy →</a>
       </div>
