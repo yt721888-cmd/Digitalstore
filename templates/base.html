@@ -6,56 +6,32 @@
 <title>{% block title %}{{ site_name or "Digital Store" }}{% endblock %}</title>
 <style>
   :root {
-    --primary: #6c5ce7;
-    --accent: #00d2d3;
-    --card: rgba(255, 255, 255, 0.08);
-    --text: #ffffff;
-    --muted: #b8b8d0;
-    --success: #00b894;
-    --danger: #ff6b6b;
+    --primary: {{ theme_primary or '#6c5ce7' }};
+    --accent: {{ theme_accent or '#00d2d3' }};
+    --bg1: {{ theme_bg1 or '#0f0c29' }};
+    --bg2: {{ theme_bg2 or '#302b63' }};
+    --bg3: {{ theme_bg3 or '#24243e' }};
+    --card: {{ theme_card or 'rgba(255,255,255,0.08)' }};
+    --text: {{ theme_text or '#ffffff' }};
+    --muted: {{ theme_muted or '#b8b8d0' }};
+    --highlight1: {{ highlight_color or '#a29bfe' }};
+    --highlight2: {{ highlight_color2 or '#00d2d3' }};
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html { scroll-behavior: smooth; }
   body {
     font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
-    background: linear-gradient(-45deg, #0f0c29, #302b63, #24243e, #1a1a40);
+    background: linear-gradient(-45deg, var(--bg1), var(--bg2), var(--bg3), var(--bg1));
     background-size: 400% 400%;
     animation: gradientBG 15s ease infinite;
     color: var(--text);
     min-height: 100vh;
-    overflow-x: hidden;
   }
   @keyframes gradientBG {
     0% { background-position: 0% 50%; }
     50% { background-position: 100% 50%; }
     100% { background-position: 0% 50%; }
   }
-  a { color: var(--accent); text-decoration: none; transition: 0.3s; }
-  a:hover { color: #fff; }
-
-  .bg-bubbles {
-    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-    z-index: 0; pointer-events: none; overflow: hidden;
-  }
-  .bg-bubbles li {
-    position: absolute; list-style: none;
-    width: 25px; height: 25px;
-    background: rgba(108, 92, 231, 0.25);
-    border-radius: 50%;
-    animation: floatUp 20s linear infinite;
-    bottom: -160px;
-  }
-  .bg-bubbles li:nth-child(1) { left: 10%; width: 60px; height: 60px; animation-delay: 0s; }
-  .bg-bubbles li:nth-child(2) { left: 20%; width: 25px; height: 25px; animation-delay: 2s; animation-duration: 15s; }
-  .bg-bubbles li:nth-child(3) { left: 35%; width: 40px; height: 40px; animation-delay: 4s; }
-  .bg-bubbles li:nth-child(4) { left: 50%; width: 50px; height: 50px; animation-delay: 1s; animation-duration: 22s; }
-  .bg-bubbles li:nth-child(5) { left: 65%; width: 30px; height: 30px; animation-delay: 6s; }
-  .bg-bubbles li:nth-child(6) { left: 80%; width: 45px; height: 45px; animation-delay: 3s; }
-  @keyframes floatUp {
-    0% { transform: translateY(0) rotate(0deg); opacity: 0.6; }
-    100% { transform: translateY(-1200px) rotate(720deg); opacity: 0; }
-  }
-
+  a { color: var(--accent); text-decoration: none; }
   header {
     position: sticky; top: 0; z-index: 100;
     background: rgba(15, 12, 41, 0.75);
@@ -63,130 +39,77 @@
     border-bottom: 1px solid rgba(255,255,255,0.08);
     padding: 14px 24px;
     display: flex; justify-content: center; align-items: center;
-    animation: slideDown 0.6s ease;
-  }
-  @keyframes slideDown {
-    from { transform: translateY(-100%); opacity: 0; }
-    to { transform: translateY(0); opacity: 1; }
   }
   header .logo {
     font-size: 24px; font-weight: 800;
-    background: linear-gradient(90deg, #a29bfe, #00d2d3, #fd79a8);
+    background: linear-gradient(90deg, var(--highlight1), var(--highlight2), var(--primary));
     background-size: 200% auto;
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     animation: shine 3s linear infinite;
   }
   @keyframes shine { to { background-position: 200% center; } }
-
-  .container {
-    max-width: 1150px; margin: 36px auto;
-    padding: 0 20px; position: relative; z-index: 2;
-  }
+  .container { max-width: 1150px; margin: 36px auto; padding: 0 20px; position: relative; z-index: 2; }
   .card {
     background: var(--card);
     backdrop-filter: blur(14px);
     border: 1px solid rgba(255,255,255,0.12);
     border-radius: 18px;
     padding: 22px;
-    box-shadow: 0 8px 32px rgba(0,0,0,0.35);
-    animation: fadeUp 0.6s ease both;
+    margin-bottom: 18px;
   }
-  @keyframes fadeUp {
-    from { opacity: 0; transform: translateY(30px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes pop {
-    0% { transform: scale(0.5); opacity: 0; }
-    70% { transform: scale(1.15); }
-    100% { transform: scale(1); opacity: 1; }
-  }
-
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    background: linear-gradient(135deg, var(--primary), #a29bfe);
+    background: linear-gradient(135deg, var(--primary), var(--accent));
     color: #fff; padding: 12px 24px;
     border-radius: 50px; border: none;
     cursor: pointer; font-size: 15px; font-weight: 600;
-    transition: transform 0.25s, box-shadow 0.25s;
-    box-shadow: 0 4px 15px rgba(108, 92, 231, 0.4);
+    transition: 0.25s;
   }
-  .btn:hover { transform: translateY(-3px) scale(1.03); box-shadow: 0 8px 25px rgba(108, 92, 231, 0.65); color: #fff; }
-  .btn:active { transform: scale(0.97); }
+  .btn:hover { transform: translateY(-3px); }
   .btn-danger { background: linear-gradient(135deg, #ff6b6b, #ee5253); }
   .btn-success { background: linear-gradient(135deg, #00b894, #55efc4); color: #04231b; }
   .btn-sm { padding: 7px 15px; font-size: 13px; }
-
   input, textarea, select {
     width: 100%; padding: 12px 14px;
     border: 1px solid rgba(255,255,255,0.18);
     border-radius: 10px; font-size: 14px;
-    margin-bottom: 12px; font-family: inherit;
-    background: rgba(255,255,255,0.06);
-    color: #fff; transition: 0.3s;
-  }
-  input:focus, textarea:focus {
-    outline: none; border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(0,210,211,0.2);
-    background: rgba(255,255,255,0.1);
+    margin-bottom: 12px; background: rgba(255,255,255,0.06); color: #fff;
   }
   label { font-weight: 600; font-size: 13px; display: block; margin-bottom: 5px; color: var(--muted); }
-
-  .flash { padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-weight: 500; animation: fadeUp 0.4s ease; }
-  .flash.success { background: rgba(0,184,148,0.2); border: 1px solid var(--success); color: #55efc4; }
-  .flash.error { background: rgba(255,107,107,0.2); border: 1px solid var(--danger); color: #ff9f9f; }
-
+  .flash { padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; }
+  .flash.success { background: rgba(0,184,148,0.2); border: 1px solid #00b894; color: #55efc4; }
+  .flash.error { background: rgba(255,107,107,0.2); border: 1px solid #ff6b6b; color: #ff9f9f; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 24px; }
   .product-card {
-    background: rgba(255,255,255,0.07);
+    background: var(--card);
     border: 1px solid rgba(255,255,255,0.12);
     border-radius: 18px; overflow: hidden;
     display: flex; flex-direction: column;
-    transition: transform 0.35s, box-shadow 0.35s;
-    animation: fadeUp 0.6s ease both;
+    transition: 0.35s;
   }
-  .product-card:hover { transform: translateY(-8px); box-shadow: 0 16px 40px rgba(108, 92, 231, 0.4); border-color: rgba(162, 155, 254, 0.5); }
-  .product-card img { width: 100%; height: 200px; object-fit: cover; background: rgba(255,255,255,0.05); transition: transform 0.5s; }
-  .product-card:hover img { transform: scale(1.06); }
+  .product-card:hover { transform: translateY(-8px); box-shadow: 0 16px 40px rgba(0,0,0,0.4); }
+  .product-card img { width: 100%; height: 200px; object-fit: cover; }
   .product-card .body { padding: 18px; display: flex; flex-direction: column; flex: 1; }
-  .price { font-size: 22px; font-weight: 800; color: #55efc4; margin: 10px 0; }
-
-  footer {
-    text-align: center; padding: 30px 20px;
-    color: var(--muted); font-size: 14px;
-    border-top: 1px solid rgba(255,255,255,0.08);
-    position: relative; z-index: 2;
-  }
-  .contact-row {
-    display: flex; flex-wrap: wrap; justify-content: center;
-    gap: 14px; margin-top: 14px;
-  }
+  .price { font-size: 22px; font-weight: 800; color: var(--accent); margin: 10px 0; }
+  footer { text-align: center; padding: 30px 20px; color: var(--muted); font-size: 14px; border-top: 1px solid rgba(255,255,255,0.08); }
+  .contact-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 14px; }
   .contact-icon {
     display: inline-flex; align-items: center; gap: 7px;
     background: rgba(255,255,255,0.08);
     border: 1px solid rgba(255,255,255,0.14);
     padding: 8px 15px; border-radius: 50px;
     font-size: 13px; color: #fff;
-    transition: 0.3s;
   }
-  .contact-icon:hover { transform: translateY(-3px); background: rgba(108,92,231,0.35); }
   .contact-icon svg { width: 16px; height: 16px; fill: currentColor; }
-
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { padding: 10px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.08); }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
-  tr:hover td { background: rgba(255,255,255,0.03); }
 </style>
 </head>
 <body>
-<ul class="bg-bubbles">
-  <li></li><li></li><li></li><li></li><li></li><li></li>
-</ul>
-
 <header>
   <a href="{{ url_for('index') }}" class="logo">{{ site_name or "Digital Store" }}</a>
 </header>
-
 <div class="container">
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for cat, msg in messages %}
@@ -195,39 +118,26 @@
   {% endwith %}
   {% block content %}{% endblock %}
 </div>
-
 <footer>
   <div>{{ footer_tagline or "" }}</div>
   <div class="contact-row">
     {% if contact_email %}
-      <a class="contact-icon" href="mailto:{{ contact_email }}">
-        <svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg>
-        {{ contact_email }}
-      </a>
+      <a class="contact-icon" href="mailto:{{ contact_email }}">✉ {{ contact_email }}</a>
     {% endif %}
     {% if contact_phone %}
-      <a class="contact-icon" href="tel:{{ contact_phone }}">
-        <svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z"/></svg>
-        {{ contact_phone }}
-      </a>
+      <a class="contact-icon" href="tel:{{ contact_phone }}">📞 {{ contact_phone }}</a>
     {% endif %}
     {% if contact_telegram %}
-      <a class="contact-icon" href="https://t.me/{{ contact_telegram|replace('@','') }}" target="_blank" rel="noopener">
+      <a class="contact-icon" href="https://t.me/{{ contact_telegram|replace('@','') }}" target="_blank">
         <svg viewBox="0 0 24 24"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
         Telegram
       </a>
     {% endif %}
     {% if contact_instagram %}
-      <a class="contact-icon" href="https://instagram.com/{{ contact_instagram|replace('@','') }}" target="_blank" rel="noopener">
-        <svg viewBox="0 0 24 24"><path d="M7.8 2h8.4A5.8 5.8 0 0 1 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8A5.8 5.8 0 0 1 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2zm0 2A3.8 3.8 0 0 0 4 7.8v8.4A3.8 3.8 0 0 0 7.8 20h8.4a3.8 3.8 0 0 0 3.8-3.8V7.8A3.8 3.8 0 0 0 16.2 4H7.8zm4.2 3.2a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6zm0 2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zm5.2-2.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z"/></svg>
-        Instagram
-      </a>
+      <a class="contact-icon" href="https://instagram.com/{{ contact_instagram|replace('@','') }}" target="_blank">📸 Instagram</a>
     {% endif %}
     {% if contact_whatsapp %}
-      <a class="contact-icon" href="https://wa.me/{{ contact_whatsapp|replace(' ','')|replace('+','') }}" target="_blank" rel="noopener">
-        <svg viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.8 14.16c-.24.68-1.4 1.3-1.94 1.35-.54.05-1.04.24-3.5-.73-2.46-.96-4.02-3.44-4.14-3.6-.12-.16-.98-1.3-.98-2.48 0-1.18.62-1.76.84-2 .22-.24.48-.3.64-.3h.46c.15 0 .35-.06.54.42.2.48.68 1.66.74 1.78.06.12.1.26.02.42-.08.16-.12.26-.24.4l-.36.42c-.12.12-.24.26-.1.5.14.24.62 1.02 1.32 1.65.9.8 1.66 1.05 1.9 1.17.24.12.38.1.52-.06.14-.16.6-.7.76-.94.16-.24.32-.2.54-.12.22.08 1.4.66 1.64.78.24.12.4.18.46.28.06.1.06.58-.18 1.26z"/></svg>
-        WhatsApp
-      </a>
+      <a class="contact-icon" href="https://wa.me/{{ contact_whatsapp|replace(' ','')|replace('+','') }}" target="_blank">💬 WhatsApp</a>
     {% endif %}
   </div>
 </footer>
