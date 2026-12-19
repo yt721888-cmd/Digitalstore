@@ -1,82 +1,121 @@
 {% extends "base.html" %}
 {% block content %}
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-  <h2>Website Content & Settings</h2>
+  <h2>🎨 Website Content, Theme & Template Studio</h2>
   <a class="btn btn-sm" href="{{ url_for('admin_dashboard') }}">← Dashboard</a>
 </div>
 
-<form method="post">
-  <div class="card" style="margin-bottom:18px;">
-    <h3 style="margin-bottom:14px;">🏠 Homepage Texts</h3>
-    <label>Top Badge (small pill above headline)</label>
-    <input type="text" name="hero_badge" value="{{ settings.hero_badge }}">
+<form method="post" enctype="multipart/form-data">
 
-    <label>Main Headline (first part)</label>
-    <input type="text" name="hero_title" value="{{ settings.hero_title }}">
-
-    <label>Highlighted Word (gradient colored part)</label>
-    <input type="text" name="hero_highlight" value="{{ settings.hero_highlight }}">
-
-    <label>Subtitle / Tagline under headline</label>
-    <input type="text" name="hero_subtitle" value="{{ settings.hero_subtitle }}">
-
-    <label>Products Section Heading</label>
-    <input type="text" name="section_title" value="{{ settings.section_title }}">
-
-    <label>Footer Tagline</label>
-    <input type="text" name="footer_tagline" value="{{ settings.footer_tagline }}">
-  </div>
-
-  <div class="card" style="margin-bottom:18px;">
-    <h3 style="margin-bottom:14px;">💳 Payment & UPI</h3>
-    <label>Site Name (shown in header & browser tab)</label>
-    <input type="text" name="site_name" value="{{ settings.site_name }}">
-
-    <label>UPI ID</label>
-    <input type="text" name="upi_id" value="{{ settings.upi_id }}">
-
-    <label>UPI Display Name</label>
-    <input type="text" name="upi_name" value="{{ settings.upi_name }}">
-
-    <label>Payment Page Instructions</label>
-    <textarea name="payment_instructions" rows="3">{{ settings.payment_instructions }}</textarea>
-  </div>
-
-  <div class="card" style="margin-bottom:18px;">
-    <h3 style="margin-bottom:14px;">📞 Contact Info (shown in footer with icons)</h3>
-    <label>Contact Email</label>
-    <input type="email" name="contact_email" value="{{ settings.contact_email }}" placeholder="Leave blank to hide">
-
-    <label>Contact Phone</label>
-    <input type="text" name="contact_phone" value="{{ settings.contact_phone }}" placeholder="Leave blank to hide">
-
-    <label>Telegram Username (without @, e.g. yourname or channel link username)</label>
-    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
-      <svg viewBox="0 0 24 24" style="width:22px; height:22px; fill:#29b6f6; flex-shrink:0;">
-        <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
-      </svg>
-      <input type="text" name="contact_telegram" value="{{ settings.contact_telegram }}" placeholder="yourusername" style="margin-bottom:0;">
+  <!-- PRESETS -->
+  <div class="card">
+    <h3>🎨 Quick Color Themes (click to apply preset values)</h3>
+    <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">Click a preset to auto-fill the color pickers below.</p>
+    <div style="display:flex; flex-wrap:wrap; gap:10px;">
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#6c5ce7','#00d2d3','#0f0c29','#302b63','#24243e','#a29bfe','#00d2d3')" style="background:linear-gradient(135deg,#6c5ce7,#00d2d3)">Midnight Violet</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#ff007f','#00f5d4','#050510','#14142b','#1f1f3a','#ff007f','#00f5d4')" style="background:linear-gradient(135deg,#ff007f,#00f5d4)">Cyber Neon</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#00b894','#55efc4','#041c16','#0a3d31','#0e5243','#55efc4','#00b894')" style="background:linear-gradient(135deg,#00b894,#55efc4)">Emerald Dark</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#ff6b6b','#feca57','#1f0a0a','#4a1515','#2e0d0d','#ff9f43','#ff6b6b')" style="background:linear-gradient(135deg,#ff6b6b,#feca57)">Sunset Fire</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#d4af37','#ffdf00','#141000','#332600','#1f1800','#ffdf00','#d4af37')" style="background:linear-gradient(135deg,#d4af37,#ffdf00)">Royal Gold</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#0984e3','#74b9ff','#061826','#0a2f4a','#103b5c','#74b9ff','#0984e3')" style="background:linear-gradient(135deg,#0984e3,#74b9ff)">Ocean Blue</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#e84393','#fd79a8','#1a0515','#3d0e30','#25091f','#fd79a8','#e84393')" style="background:linear-gradient(135deg,#e84393,#fd79a8)">Rose Quartz</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#00ff41','#008f11','#000000','#061006','#0a1f0a','#00ff41','#008f11')" style="background:linear-gradient(135deg,#00ff41,#008f11)">Matrix Green</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#bdc3c7','#ecf0f1','#111111','#222222','#191919','#ffffff','#bdc3c7')" style="background:linear-gradient(135deg,#bdc3c7,#ecf0f1); color:#111;">Monochrome Pro</button>
+      <button type="button" class="btn btn-sm" onclick="applyPreset('#ff6b81','#ffa502','#2d0a13','#5c1a2e','#401120','#ffa502','#ff6b81')" style="background:linear-gradient(135deg,#ff6b81,#ffa502)">Cherry Blossom</button>
     </div>
-
-    <label>Instagram Username (without @)</label>
-    <input type="text" name="contact_instagram" value="{{ settings.contact_instagram }}" placeholder="yourusername">
-
-    <label>WhatsApp Number (with country code, e.g. 919876543210)</label>
-    <input type="text" name="contact_whatsapp" value="{{ settings.contact_whatsapp }}" placeholder="919876543210">
   </div>
 
-  <button class="btn btn-success" type="submit" style="font-size:16px; padding:14px 32px;">
-    💾 Save All Changes
-  </button>
+  <!-- COLORS -->
+  <div class="card">
+    <h3>🎨 Website Colors</h3>
+    <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:14px;">
+      <div><label>Primary Color</label><input type="color" name="theme_primary" id="theme_primary" value="{{ settings.theme_primary }}"></div>
+      <div><label>Accent Color</label><input type="color" name="theme_accent" id="theme_accent" value="{{ settings.theme_accent }}"></div>
+      <div><label>BG Gradient 1</label><input type="color" name="theme_bg1" id="theme_bg1" value="{{ settings.theme_bg1 }}"></div>
+      <div><label>BG Gradient 2</label><input type="color" name="theme_bg2" id="theme_bg2" value="{{ settings.theme_bg2 }}"></div>
+      <div><label>BG Gradient 3</label><input type="color" name="theme_bg3" id="theme_bg3" value="{{ settings.theme_bg3 }}"></div>
+      <div><label>Text Color</label><input type="color" name="theme_text" id="theme_text" value="{{ settings.theme_text }}"></div>
+      <div><label>Muted Text</label><input type="color" name="theme_muted" id="theme_muted" value="{{ settings.theme_muted }}"></div>
+      <div><label>Highlighted Word Color 1</label><input type="color" name="highlight_color" id="highlight_color" value="{{ settings.highlight_color }}"></div>
+      <div><label>Highlighted Word Color 2</label><input type="color" name="highlight_color2" id="highlight_color2" value="{{ settings.highlight_color2 }}"></div>
+    </div>
+    <label>Card Background (rgba or hex)</label>
+    <input type="text" name="theme_card" value="{{ settings.theme_card }}" placeholder="rgba(255,255,255,0.08)">
+  </div>
+
+  <!-- CUSTOM TEMPLATE -->
+  <div class="card">
+    <h3>📄 Custom Homepage Template</h3>
+    <p style="font-size:13px; color:var(--muted); margin-bottom:10px;">
+      Upload your own `.html` template (e.g. `custom_home.html`). It will replace the default homepage automatically.
+      You can use Jinja placeholders like: <code>{{ '{{ products }}' }}</code>, <code>{{ '{{ hero_title }}' }}</code>, <code>{{ '{{ hero_highlight }}' }}</code>, <code>{{ '{{ site_name }}' }}</code>, <code>{{ '{{ theme_primary }}' }}</code>, <code>{{ '{{ theme_accent }}' }}</code>, <code>{{ '{{ contact_email }}' }}</code>.
+    </p>
+    <label>Upload Custom Template (.html)</label>
+    <input type="file" name="custom_template_file" accept=".html">
+    {% if settings.custom_template %}
+      <p style="font-size:13px; color:#55efc4; margin-top:8px;">Active custom template: <strong>{{ settings.custom_template }}</strong></p>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+        <input type="checkbox" name="remove_custom_template" value="1" style="width:auto; margin:0;">
+        Remove custom template and use default theme
+      </label>
+    {% else %}
+      <p style="font-size:13px; color:var(--muted); margin-top:8px;">No custom template uploaded. Using default homepage.</p>
+    {% endif %}
+  </div>
+
+  <!-- HOMEPAGE TEXTS -->
+  <div class="card">
+    <h3>🏠 Homepage Texts</h3>
+    <label>Top Badge</label><input type="text" name="hero_badge" value="{{ settings.hero_badge }}">
+    <label>Main Headline</label><input type="text" name="hero_title" value="{{ settings.hero_title }}">
+    <label>Highlighted Word</label><input type="text" name="hero_highlight" value="{{ settings.hero_highlight }}">
+    <label>Subtitle</label><input type="text" name="hero_subtitle" value="{{ settings.hero_subtitle }}">
+    <label>Products Section Heading</label><input type="text" name="section_title" value="{{ settings.section_title }}">
+    <label>Footer Tagline</label><input type="text" name="footer_tagline" value="{{ settings.footer_tagline }}">
+  </div>
+
+  <!-- PAYMENT -->
+  <div class="card">
+    <h3>💳 Payment & UPI</h3>
+    <label>Site Name</label><input type="text" name="site_name" value="{{ settings.site_name }}">
+    <label>UPI ID</label><input type="text" name="upi_id" value="{{ settings.upi_id }}">
+    <label>UPI Display Name</label><input type="text" name="upi_name" value="{{ settings.upi_name }}">
+    <label>Payment Instructions</label><textarea name="payment_instructions" rows="3">{{ settings.payment_instructions }}</textarea>
+  </div>
+
+  <!-- CONTACT -->
+  <div class="card">
+    <h3>📞 Contact Info</h3>
+    <label>Email</label><input type="email" name="contact_email" value="{{ settings.contact_email }}">
+    <label>Phone</label><input type="text" name="contact_phone" value="{{ settings.contact_phone }}">
+    <label>Telegram Username (without @)</label><input type="text" name="contact_telegram" value="{{ settings.contact_telegram }}">
+    <label>Instagram Username (without @)</label><input type="text" name="contact_instagram" value="{{ settings.contact_instagram }}">
+    <label>WhatsApp (with country code)</label><input type="text" name="contact_whatsapp" value="{{ settings.contact_whatsapp }}">
+  </div>
+
+  <button class="btn btn-success" type="submit" style="font-size:16px; padding:14px 32px;">💾 Save All Changes</button>
 </form>
 
 <div class="card" style="max-width:660px; margin-top:22px;">
-  <h3 style="margin-bottom:12px;">Live UPI QR Preview</h3>
-  <div style="background:#fff; padding:14px; border-radius:12px; display:inline-block;">
-    <img src="{{ qr }}" style="width:220px; height:220px; display:block;">
-  </div>
-  <p style="font-size:13px; color:var(--muted); margin-top:10px;">
-    QR updates automatically whenever you change the UPI ID above.
-  </p>
+  <h3>Live UPI QR Preview</h3>
+  {% if qr %}
+    <div style="background:#fff; padding:14px; border-radius:12px; display:inline-block;">
+      <img src="{{ qr }}" style="width:220px; height:220px; display:block;">
+    </div>
+  {% endif %}
 </div>
+
+<script>
+  function applyPreset(primary, accent, bg1, bg2, bg3, hl1, hl2) {
+    document.getElementById("theme_primary").value = primary;
+    document.getElementById("theme_accent").value = accent;
+    document.getElementById("theme_bg1").value = bg1;
+    document.getElementById("theme_bg2").value = bg2;
+    document.getElementById("theme_bg3").value = bg3;
+    document.getElementById("highlight_color").value = hl1;
+    document.getElementById("highlight_color2").value = hl2;
+    document.getElementById("theme_text").value = "#ffffff";
+    document.getElementById("theme_muted").value = "#c8c8d8";
+  }
+</script>
 {% endblock %}
