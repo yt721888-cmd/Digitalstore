@@ -16,6 +16,8 @@ from werkzeug.utils import secure_filename
 # ------------------------------------------------------------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
+TEMPLATE_FOLDER = os.path.join(BASE_DIR, "templates")
+CUSTOM_TEMPLATE_FOLDER = os.path.join(TEMPLATE_FOLDER, "custom")
 DB_PATH = os.path.join(BASE_DIR, "store.db")
 
 ADMIN_PASSWORD = "1538"          # Admin password
@@ -23,22 +25,23 @@ ADMIN_PANEL_PATH = "panel-1538"  # Private admin URL -> /panel-1538
 SECRET_KEY = "change-this-to-random-string-998877"
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(CUSTOM_TEMPLATE_FOLDER, exist_ok=True)
 
 app = Flask(
     __name__,
-    template_folder=os.path.join(BASE_DIR, "templates"),
+    template_folder=TEMPLATE_FOLDER,
     static_folder=os.path.join(BASE_DIR, "static")
 )
 app.config["SECRET_KEY"] = SECRET_KEY
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 
 # ------------------------------------------------------------------
-# DATABASE HELPERS
+# DB HELPERS
 # ------------------------------------------------------------------
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=20)
+        g.db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
         g.db.row_factory = sqlite3.Row
         try:
             g.db.execute("PRAGMA journal_mode=WAL;")
@@ -53,7 +56,7 @@ def close_db(error):
         db.close()
 
 def init_db():
-    db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=20)
+    db = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
     c = db.cursor()
 
     c.execute("""CREATE TABLE IF NOT EXISTS products (
@@ -106,7 +109,19 @@ def init_db():
         "hero_subtitle": "Instant access to reels bundles, presets & templates",
         "section_title": "Our Digital Products",
         "footer_tagline": "Thank you for shopping with us!",
-        "payment_instructions": "Scan the QR or pay to the UPI ID. After payment, paste your UTR / Transaction ID below."
+        "payment_instructions": "Scan the QR or pay to the UPI ID. After payment, paste your UTR / Transaction ID below.",
+        # Theme / Colors
+        "theme_primary": "#6c5ce7",
+        "theme_accent": "#00d2d3",
+        "theme_bg1": "#0f0c29",
+        "theme_bg2": "#302b63",
+        "theme_bg3": "#24243e",
+        "theme_card": "rgba(255,255,255,0.08)",
+        "theme_text": "#ffffff",
+        "theme_muted": "#b8b8d0",
+        "highlight_color": "#a29bfe",
+        "highlight_color2": "#00d2d3",
+        "custom_template": ""
     }
     for k, v in defaults.items():
         c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (k, v))
@@ -133,8 +148,11 @@ def get_setting(key, default=""):
 
 def set_setting(key, value):
     db = get_db()
-    db.execute("INSERT INTO settings(key,value) VALUES(?,?) "
-               "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    db.execute(
+        "INSERT INTO settings(key,value) VALUES(?,?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (key, value)
+    )
     db.commit()
 
 def get_all_settings():
@@ -158,7 +176,18 @@ def get_all_settings():
         "hero_subtitle": "Instant access to reels bundles, presets & templates",
         "section_title": "Our Digital Products",
         "footer_tagline": "Thank you for shopping with us!",
-        "payment_instructions": "Scan the QR or pay to the UPI ID. After payment, paste your UTR / Transaction ID below."
+        "payment_instructions": "Scan the QR or pay to the UPI ID. After payment, paste your UTR / Transaction ID below.",
+        "theme_primary": "#6c5ce7",
+        "theme_accent": "#00d2d3",
+        "theme_bg1": "#0f0c29",
+        "theme_bg2": "#302b63",
+        "theme_bg3": "#24243e",
+        "theme_card": "rgba(255,255,255,0.08)",
+        "theme_text": "#ffffff",
+        "theme_muted": "#b8b8d0",
+        "highlight_color": "#a29bfe",
+        "highlight_color2": "#00d2d3",
+        "custom_template": ""
     }
     for k, v in defaults.items():
         d.setdefault(k, v)
@@ -177,15 +206,18 @@ def make_upi_qr(upi_id, name="", amount=None):
         params += "&cu=INR"
         upi_uri = f"upi://pay?{params}"
 
-        qr = qrcode.QRCode(version=None, box_size=10, border=4,
-                           error_correction=qrcode.constants.ERROR_CORRECT_M)
+        qr = qrcode.QRCode(
+            version=None, box_size=10, border=4,
+            error_correction=qrcode.constants.ERROR_CORRECT_M
+        )
         qr.add_data(upi_uri)
         qr.make(fit=True)
         img = qr.make_image(fill_color="#1a1a2e", back_color="white")
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-    except Exception:
+    except Exception as e:
+        print("QR error:", e)
         return ""
 
 # ------------------------------------------------------------------
@@ -226,14 +258,20 @@ def admin_required(f):
 # ------------------------------------------------------------------
 @app.route("/")
 def index():
-    try:
-        db = get_db()
-        products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    except Exception:
-        init_db()
-        db = get_db()
-        products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    return render_template("index.html", products=products, **get_all_settings())
+    db = get_db()
+    products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    settings = get_all_settings()
+
+    custom_tpl = settings.get("custom_template", "").strip()
+    tpl_path = os.path.join(CUSTOM_TEMPLATE_FOLDER, custom_tpl) if custom_tpl else ""
+
+    if custom_tpl and os.path.isfile(tpl_path):
+        try:
+            return render_template(f"custom/{custom_tpl}", products=products, **settings)
+        except Exception as e:
+            print("Custom template render error:", e)
+
+    return render_template("index.html", products=products, **settings)
 
 @app.route("/product/<int:pid>")
 def product(pid):
@@ -273,7 +311,7 @@ def checkout(pid):
                 db.rollback()
             except Exception:
                 pass
-            flash(f"Could not create order: {e}", "error")
+            flash(f"Order error: {e}", "error")
             return redirect(url_for("checkout", pid=pid))
 
     return render_template("checkout.html", pay_step=False, p=p, **get_all_settings())
@@ -284,8 +322,7 @@ def pay(order_id):
     order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     if not order:
         return "Order not found", 404
-    product = db.execute("SELECT * FROM products WHERE id=?",
-                         (order["product_id"],)).fetchone()
+    product = db.execute("SELECT * FROM products WHERE id=?", (order["product_id"],)).fetchone()
     if not product:
         return "Product not found", 404
 
@@ -316,19 +353,17 @@ def thank_you(order_id):
     return render_template("thank_you.html", order=order, **get_all_settings())
 
 # ------------------------------------------------------------------
-# PRIVATE ADMIN PANEL
+# ADMIN PANEL
 # ------------------------------------------------------------------
 @app.route(f"/{ADMIN_PANEL_PATH}", methods=["GET", "POST"])
 def admin_login():
     if session.get("admin"):
         return redirect(url_for("admin_dashboard"))
-
     if request.method == "POST":
         if request.form.get("password") == ADMIN_PASSWORD:
             session["admin"] = True
             return redirect(url_for("admin_dashboard"))
         flash("Wrong password", "error")
-
     return render_template("admin_login.html", **get_all_settings())
 
 @app.route(f"/{ADMIN_PANEL_PATH}/logout")
@@ -485,12 +520,33 @@ def admin_settings():
             "contact_email", "contact_phone", "contact_telegram",
             "contact_instagram", "contact_whatsapp",
             "hero_badge", "hero_title", "hero_highlight", "hero_subtitle",
-            "section_title", "footer_tagline", "payment_instructions"
+            "section_title", "footer_tagline", "payment_instructions",
+            "theme_primary", "theme_accent", "theme_bg1", "theme_bg2", "theme_bg3",
+            "theme_card", "theme_text", "theme_muted",
+            "highlight_color", "highlight_color2"
         ]
         for key in keys:
             val = request.form.get(key, "").strip()
-            set_setting(key, val)
-        flash("All settings saved. Website updated instantly.", "success")
+            if val:
+                set_setting(key, val)
+
+        # Handle custom template upload
+        tpl_file = request.files.get("custom_template_file")
+        if tpl_file and tpl_file.filename:
+            fname = secure_filename(tpl_file.filename)
+            if fname.endswith(".html"):
+                tpl_file.save(os.path.join(CUSTOM_TEMPLATE_FOLDER, fname))
+                set_setting("custom_template", fname)
+                flash(f"Custom template '{fname}' uploaded and activated.", "success")
+            else:
+                flash("Template must be .html file.", "error")
+
+        # Option to remove custom template
+        if request.form.get("remove_custom_template") == "1":
+            set_setting("custom_template", "")
+            flash("Custom template removed. Default theme active.", "success")
+
+        flash("All settings saved.", "success")
         return redirect(url_for("admin_settings"))
 
     settings = get_all_settings()
@@ -509,12 +565,9 @@ def api_active():
     return jsonify(active=active)
 
 # ------------------------------------------------------------------
-# INIT DB ON IMPORT
+# INIT DB
 # ------------------------------------------------------------------
-try:
-    init_db()
-except Exception as e:
-    print("DB INIT ERROR:", e)
+init_db()
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=5000)
