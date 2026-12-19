@@ -5,46 +5,34 @@
   <a class="btn btn-sm" href="{{ url_for('admin_dashboard') }}">← Dashboard</a>
 </div>
 
-<div class="card" style="margin-bottom:22px;">
-  <h3 style="margin-bottom:12px;">➕ Add New Product</h3>
+<div class="card">
+  <h3>➕ Add New Product</h3>
   <form method="post" action="{{ url_for('admin_product_add') }}" enctype="multipart/form-data">
     <label>Title</label><input type="text" name="title" required>
     <label>Description</label><textarea name="description" rows="2"></textarea>
     <label>Price (₹)</label><input type="number" step="0.01" name="price" required>
-    <label>Delivery Note</label><input type="text" name="delivery_note" placeholder="e.g. Download link emailed after approval">
+    <label>Delivery Note</label><input type="text" name="delivery_note">
     <label>Image</label><input type="file" name="image" accept="image/*">
     <button class="btn btn-success" type="submit">Add Product</button>
   </form>
 </div>
 
 {% for p in products %}
-  <div class="card" style="margin-bottom:18px;">
+  <div class="card">
     <form method="post" action="{{ url_for('admin_product_update', pid=p.id) }}" enctype="multipart/form-data">
-      <h3 style="margin-bottom:12px;">#{{ p.id }} — Edit</h3>
-      <div style="display:grid; grid-template-columns:200px 1fr; gap:16px; align-items:start;">
-        <div>
-          {% if p.image %}
-            <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}" style="width:100%; border-radius:10px;">
-          {% else %}
-            <img src="https://via.placeholder.com/200/1a1a40/a29bfe?text=No+Image" style="width:100%; border-radius:10px;">
-          {% endif %}
-        </div>
-        <div>
-          <label>Title</label><input type="text" name="title" value="{{ p.title }}" required>
-          <label>Description</label><textarea name="description" rows="2">{{ p.description }}</textarea>
-          <label>Price (₹)</label><input type="number" step="0.01" name="price" value="{{ p.price }}" required>
-          <label>Delivery Note</label><input type="text" name="delivery_note" value="{{ p.delivery_note or '' }}">
-          <label>Change Image (optional)</label><input type="file" name="image" accept="image/*">
-          <button class="btn" type="submit">Save Changes</button>
-        </div>
-      </div>
+      <h3>#{{ p.id }} — Edit</h3>
+      <label>Title</label><input type="text" name="title" value="{{ p.title }}" required>
+      <label>Description</label><textarea name="description" rows="2">{{ p.description }}</textarea>
+      <label>Price (₹)</label><input type="number" step="0.01" name="price" value="{{ p.price }}" required>
+      <label>Delivery Note</label><input type="text" name="delivery_note" value="{{ p.delivery_note or '' }}">
+      <label>Change Image</label><input type="file" name="image" accept="image/*">
+      <button class="btn" type="submit">Save Changes</button>
     </form>
-    <form method="post" action="{{ url_for('admin_product_delete', pid=p.id) }}"
-          onsubmit="return confirm('Delete this product?');" style="margin-top:10px;">
-      <button class="btn btn-danger btn-sm" type="submit">Delete Product</button>
+    <form method="post" action="{{ url_for('admin_product_delete', pid=p.id) }}" onsubmit="return confirm('Delete?');" style="margin-top:10px;">
+      <button class="btn btn-danger btn-sm" type="submit">Delete</button>
     </form>
   </div>
 {% else %}
-  <p>No products yet.</p>
+  <p>No products.</p>
 {% endfor %}
 {% endblock %}
