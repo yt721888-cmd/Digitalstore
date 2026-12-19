@@ -7,10 +7,8 @@
 
 <form method="post" enctype="multipart/form-data">
 
-  <!-- PRESETS -->
   <div class="card">
-    <h3>🎨 Quick Color Themes (click to apply preset values)</h3>
-    <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">Click a preset to auto-fill the color pickers below.</p>
+    <h3>🎨 Quick Color Themes</h3>
     <div style="display:flex; flex-wrap:wrap; gap:10px;">
       <button type="button" class="btn btn-sm" onclick="applyPreset('#6c5ce7','#00d2d3','#0f0c29','#302b63','#24243e','#a29bfe','#00d2d3')" style="background:linear-gradient(135deg,#6c5ce7,#00d2d3)">Midnight Violet</button>
       <button type="button" class="btn btn-sm" onclick="applyPreset('#ff007f','#00f5d4','#050510','#14142b','#1f1f3a','#ff007f','#00f5d4')" style="background:linear-gradient(135deg,#ff007f,#00f5d4)">Cyber Neon</button>
@@ -25,7 +23,6 @@
     </div>
   </div>
 
-  <!-- COLORS -->
   <div class="card">
     <h3>🎨 Website Colors</h3>
     <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:14px;">
@@ -36,34 +33,28 @@
       <div><label>BG Gradient 3</label><input type="color" name="theme_bg3" id="theme_bg3" value="{{ settings.theme_bg3 }}"></div>
       <div><label>Text Color</label><input type="color" name="theme_text" id="theme_text" value="{{ settings.theme_text }}"></div>
       <div><label>Muted Text</label><input type="color" name="theme_muted" id="theme_muted" value="{{ settings.theme_muted }}"></div>
-      <div><label>Highlighted Word Color 1</label><input type="color" name="highlight_color" id="highlight_color" value="{{ settings.highlight_color }}"></div>
-      <div><label>Highlighted Word Color 2</label><input type="color" name="highlight_color2" id="highlight_color2" value="{{ settings.highlight_color2 }}"></div>
+      <div><label>Highlight Word Color 1</label><input type="color" name="highlight_color" id="highlight_color" value="{{ settings.highlight_color }}"></div>
+      <div><label>Highlight Word Color 2</label><input type="color" name="highlight_color2" id="highlight_color2" value="{{ settings.highlight_color2 }}"></div>
     </div>
     <label>Card Background (rgba or hex)</label>
-    <input type="text" name="theme_card" value="{{ settings.theme_card }}" placeholder="rgba(255,255,255,0.08)">
+    <input type="text" name="theme_card" value="{{ settings.theme_card }}">
   </div>
 
-  <!-- CUSTOM TEMPLATE -->
   <div class="card">
     <h3>📄 Custom Homepage Template</h3>
     <p style="font-size:13px; color:var(--muted); margin-bottom:10px;">
-      Upload your own `.html` template (e.g. `custom_home.html`). It will replace the default homepage automatically.
-      You can use Jinja placeholders like: <code>{{ '{{ products }}' }}</code>, <code>{{ '{{ hero_title }}' }}</code>, <code>{{ '{{ hero_highlight }}' }}</code>, <code>{{ '{{ site_name }}' }}</code>, <code>{{ '{{ theme_primary }}' }}</code>, <code>{{ '{{ theme_accent }}' }}</code>, <code>{{ '{{ contact_email }}' }}</code>.
+      Upload your own `.html` template. You can use: <code>{{ '{{ products }}' }}</code>, <code>{{ '{{ hero_title }}' }}</code>, <code>{{ '{{ hero_highlight }}' }}</code>, <code>{{ '{{ site_name }}' }}</code>, <code>{{ '{{ theme_primary }}' }}</code>, <code>{{ '{{ theme_accent }}' }}</code>.
     </p>
     <label>Upload Custom Template (.html)</label>
     <input type="file" name="custom_template_file" accept=".html">
     {% if settings.custom_template %}
-      <p style="font-size:13px; color:#55efc4; margin-top:8px;">Active custom template: <strong>{{ settings.custom_template }}</strong></p>
-      <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
-        <input type="checkbox" name="remove_custom_template" value="1" style="width:auto; margin:0;">
-        Remove custom template and use default theme
+      <p style="font-size:13px; color:#55efc4;">Active: <strong>{{ settings.custom_template }}</strong></p>
+      <label style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" name="remove_custom_template" value="1" style="width:auto; margin:0;"> Remove custom template
       </label>
-    {% else %}
-      <p style="font-size:13px; color:var(--muted); margin-top:8px;">No custom template uploaded. Using default homepage.</p>
     {% endif %}
   </div>
 
-  <!-- HOMEPAGE TEXTS -->
   <div class="card">
     <h3>🏠 Homepage Texts</h3>
     <label>Top Badge</label><input type="text" name="hero_badge" value="{{ settings.hero_badge }}">
@@ -74,7 +65,6 @@
     <label>Footer Tagline</label><input type="text" name="footer_tagline" value="{{ settings.footer_tagline }}">
   </div>
 
-  <!-- PAYMENT -->
   <div class="card">
     <h3>💳 Payment & UPI</h3>
     <label>Site Name</label><input type="text" name="site_name" value="{{ settings.site_name }}">
@@ -83,7 +73,6 @@
     <label>Payment Instructions</label><textarea name="payment_instructions" rows="3">{{ settings.payment_instructions }}</textarea>
   </div>
 
-  <!-- CONTACT -->
   <div class="card">
     <h3>📞 Contact Info</h3>
     <label>Email</label><input type="email" name="contact_email" value="{{ settings.contact_email }}">
