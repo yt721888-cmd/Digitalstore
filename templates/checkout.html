@@ -1,12 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 {% if not pay_step %}
-  <div class="card" style="max-width:520px; margin:0 auto; animation: fadeUp 0.6s ease;">
+  <div class="card" style="max-width:520px; margin:0 auto;">
     <h2 style="margin-bottom:12px;">{{ p.title }}</h2>
-    <p style="color:var(--muted); margin-bottom:14px;">Amount: <strong style="color:#55efc4; font-size:20px;">₹{{ "%.2f"|format(p.price) }}</strong></p>
-    <p style="color:var(--muted); font-size:14px; margin-bottom:16px;">
-      Enter your email — your product will be delivered here after payment approval.
-    </p>
+    <p style="color:var(--muted); margin-bottom:14px;">Amount: <strong style="color:var(--accent); font-size:20px;">₹{{ "%.2f"|format(p.price) }}</strong></p>
     <form method="post">
       <label>Your Name</label>
       <input type="text" name="name" placeholder="John Doe" required>
@@ -16,15 +13,19 @@
     </form>
   </div>
 {% else %}
-  <div class="card" style="max-width:600px; margin:0 auto; animation: fadeUp 0.6s ease;">
+  <div class="card" style="max-width:600px; margin:0 auto;">
     <h2 style="margin-bottom:6px;">Pay ₹{{ "%.2f"|format(order.amount) }}</h2>
     <p style="color:var(--muted); font-size:13px; margin-bottom:18px;">
       Order #{{ order.id }} · {{ order.buyer_email }}
     </p>
 
-    <div style="text-align:center; background:#fff; padding:14px; border-radius:14px; margin-bottom:16px; display:inline-block;">
-      <img src="{{ qr }}" alt="UPI QR" style="width:240px; height:240px; display:block;">
-    </div>
+    {% if qr %}
+      <div style="text-align:center; background:#fff; padding:14px; border-radius:14px; margin-bottom:16px; display:inline-block;">
+        <img src="{{ qr }}" alt="UPI QR" style="width:240px; height:240px; display:block;">
+      </div>
+    {% else %}
+      <p style="color:#ff9f9f;">QR could not be generated. Please pay directly to the UPI ID below.</p>
+    {% endif %}
 
     <div style="background:rgba(255,255,255,0.07); padding:14px; border-radius:12px; margin-bottom:16px;">
       <p style="margin:4px 0;"><strong>UPI ID:</strong> {{ upi_id }}</p>
