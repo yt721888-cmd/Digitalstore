@@ -5,59 +5,47 @@
   <div>
     <a class="btn btn-sm" href="{{ url_for('admin_products') }}">Products</a>
     <a class="btn btn-sm" href="{{ url_for('admin_orders') }}">Orders</a>
-    <a class="btn btn-sm" href="{{ url_for('admin_settings') }}">Site Content & Settings</a>
+    <a class="btn btn-sm" href="{{ url_for('admin_settings') }}">Settings</a>
     <a class="btn btn-sm" href="{{ url_for('index') }}" target="_blank">View Store ↗</a>
     <a class="btn btn-sm btn-danger" href="{{ url_for('admin_logout') }}">Logout</a>
   </div>
 </div>
 
 <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:16px;">
-  <div class="card"><small style="color:var(--muted);">Products</small><h2>{{ total_products }}</h2></div>
-  <div class="card"><small style="color:var(--muted);">Total Orders</small><h2>{{ total_orders }}</h2></div>
-  <div class="card"><small style="color:var(--muted);">Pending</small><h2 style="color:#fdcb6e;">{{ pending_orders }}</h2></div>
-  <div class="card"><small style="color:var(--muted);">Approved</small><h2 style="color:#55efc4;">{{ approved_orders }}</h2></div>
-  <div class="card"><small style="color:var(--muted);">Rejected</small><h2 style="color:#ff6b6b;">{{ rejected_orders }}</h2></div>
-  <div class="card"><small style="color:var(--muted);">Visitors</small><h2>{{ total_visitors }}</h2></div>
-  <div class="card"><small style="color:var(--muted);">Page Views</small><h2>{{ total_views }}</h2></div>
-  <div class="card"><small style="color:var(--muted);">Active Now</small><h2 id="active-users" style="color:#a29bfe;">{{ active_users }}</h2></div>
+  <div class="card"><small>Products</small><h2>{{ total_products }}</h2></div>
+  <div class="card"><small>Total Orders</small><h2>{{ total_orders }}</h2></div>
+  <div class="card"><small>Pending</small><h2>{{ pending_orders }}</h2></div>
+  <div class="card"><small>Approved</small><h2>{{ approved_orders }}</h2></div>
+  <div class="card"><small>Rejected</small><h2>{{ rejected_orders }}</h2></div>
+  <div class="card"><small>Visitors</small><h2>{{ total_visitors }}</h2></div>
+  <div class="card"><small>Page Views</small><h2>{{ total_views }}</h2></div>
+  <div class="card"><small>Active Now</small><h2 id="active-users">{{ active_users }}</h2></div>
 </div>
 
-<div class="card" style="margin-top:20px;">
-  <h3 style="margin-bottom:12px;">Recent Orders</h3>
-  <div style="overflow-x:auto;">
-    <table>
-      <tr><th>#</th><th>Product</th><th>Email</th><th>Amount</th><th>UTR</th><th>Status</th><th>Date</th></tr>
-      {% for o in recent_orders %}
-        <tr>
-          <td>{{ o.id }}</td>
-          <td>{{ o.title }}</td>
-          <td>{{ o.buyer_email }}</td>
-          <td>₹{{ "%.2f"|format(o.amount) }}</td>
-          <td>{{ o.utr or "-" }}</td>
-          <td>{{ o.status }}</td>
-          <td>{{ o.created_at[:19] }}</td>
-        </tr>
-      {% else %}
-        <tr><td colspan="7">No orders yet.</td></tr>
-      {% endfor %}
-    </table>
-  </div>
+<div class="card">
+  <h3>Recent Orders</h3>
+  <table>
+    <tr><th>#</th><th>Product</th><th>Email</th><th>Amount</th><th>UTR</th><th>Status</th><th>Date</th></tr>
+    {% for o in recent_orders %}
+      <tr>
+        <td>{{ o.id }}</td><td>{{ o.title }}</td><td>{{ o.buyer_email }}</td>
+        <td>₹{{ "%.2f"|format(o.amount) }}</td><td>{{ o.utr or "-" }}</td>
+        <td>{{ o.status }}</td><td>{{ o.created_at[:19] }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7">No orders yet.</td></tr>
+    {% endfor %}
+  </table>
 </div>
 
-<div class="card" style="margin-top:20px;">
-  <h3 style="margin-bottom:12px;">Sales per Product (approved)</h3>
-  <div style="overflow-x:auto;">
-    <table>
-      <tr><th>Product</th><th>Sales</th><th>Revenue</th></tr>
-      {% for s in sales %}
-        <tr>
-          <td>{{ s.title }}</td>
-          <td>{{ s.cnt }}</td>
-          <td>₹{{ "%.2f"|format(s.rev) }}</td>
-        </tr>
-      {% endfor %}
-    </table>
-  </div>
+<div class="card">
+  <h3>Sales per Product (approved)</h3>
+  <table>
+    <tr><th>Product</th><th>Sales</th><th>Revenue</th></tr>
+    {% for s in sales %}
+      <tr><td>{{ s.title }}</td><td>{{ s.cnt }}</td><td>₹{{ "%.2f"|format(s.rev) }}</td></tr>
+    {% endfor %}
+  </table>
 </div>
 
 <script>
