@@ -3,19 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{% block title %}{{ site_name or "Digital Store" }}{% endblock %}</title>
+<title>{% block title %}{{ site.site_name or "Digital Store" }}{% endblock %}</title>
 <style>
   :root {
-    --primary: {{ theme_primary or '#6c5ce7' }};
-    --accent: {{ theme_accent or '#00d2d3' }};
-    --bg1: {{ theme_bg1 or '#0f0c29' }};
-    --bg2: {{ theme_bg2 or '#302b63' }};
-    --bg3: {{ theme_bg3 or '#24243e' }};
-    --card: {{ theme_card or 'rgba(255,255,255,0.08)' }};
-    --text: {{ theme_text or '#ffffff' }};
-    --muted: {{ theme_muted or '#b8b8d0' }};
-    --highlight1: {{ highlight_color or '#a29bfe' }};
-    --highlight2: {{ highlight_color2 or '#00d2d3' }};
+    --primary: {{ site.theme_primary or '#6c5ce7' }};
+    --accent: {{ site.theme_accent or '#00d2d3' }};
+    --bg1: {{ site.theme_bg1 or '#0f0c29' }};
+    --bg2: {{ site.theme_bg2 or '#302b63' }};
+    --bg3: {{ site.theme_bg3 or '#24243e' }};
+    --card: {{ site.theme_card or 'rgba(255,255,255,0.08)' }};
+    --text: {{ site.theme_text or '#ffffff' }};
+    --muted: {{ site.theme_muted or '#b8b8d0' }};
+    --highlight1: {{ site.highlight_color or '#a29bfe' }};
+    --highlight2: {{ site.highlight_color2 or '#00d2d3' }};
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -108,7 +108,7 @@
 </head>
 <body>
 <header>
-  <a href="{{ url_for('index') }}" class="logo">{{ site_name or "Digital Store" }}</a>
+  <a href="{{ url_for('index') }}" class="logo">{{ site.site_name or "Digital Store" }}</a>
 </header>
 <div class="container">
   {% with messages = get_flashed_messages(with_categories=true) %}
@@ -119,25 +119,25 @@
   {% block content %}{% endblock %}
 </div>
 <footer>
-  <div>{{ footer_tagline or "" }}</div>
+  <div>{{ site.footer_tagline or "" }}</div>
   <div class="contact-row">
-    {% if contact_email %}
-      <a class="contact-icon" href="mailto:{{ contact_email }}">✉ {{ contact_email }}</a>
+    {% if site.contact_email %}
+      <a class="contact-icon" href="mailto:{{ site.contact_email }}">✉ {{ site.contact_email }}</a>
     {% endif %}
-    {% if contact_phone %}
-      <a class="contact-icon" href="tel:{{ contact_phone }}">📞 {{ contact_phone }}</a>
+    {% if site.contact_phone %}
+      <a class="contact-icon" href="tel:{{ site.contact_phone }}">📞 {{ site.contact_phone }}</a>
     {% endif %}
-    {% if contact_telegram %}
-      <a class="contact-icon" href="https://t.me/{{ contact_telegram|replace('@','') }}" target="_blank">
+    {% if site.contact_telegram %}
+      <a class="contact-icon" href="https://t.me/{{ site.contact_telegram|replace('@','') }}" target="_blank">
         <svg viewBox="0 0 24 24"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
         Telegram
       </a>
     {% endif %}
-    {% if contact_instagram %}
-      <a class="contact-icon" href="https://instagram.com/{{ contact_instagram|replace('@','') }}" target="_blank">📸 Instagram</a>
+    {% if site.contact_instagram %}
+      <a class="contact-icon" href="https://instagram.com/{{ site.contact_instagram|replace('@','') }}" target="_blank">📸 Instagram</a>
     {% endif %}
-    {% if contact_whatsapp %}
-      <a class="contact-icon" href="https://wa.me/{{ contact_whatsapp|replace(' ','')|replace('+','') }}" target="_blank">💬 WhatsApp</a>
+    {% if site.contact_whatsapp %}
+      <a class="contact-icon" href="https://wa.me/{{ site.contact_whatsapp|replace(' ','')|replace('+','') }}" target="_blank">💬 WhatsApp</a>
     {% endif %}
   </div>
 </footer>
