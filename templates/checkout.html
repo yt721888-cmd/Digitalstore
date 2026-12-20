@@ -24,16 +24,16 @@
         <img src="{{ qr }}" alt="UPI QR" style="width:240px; height:240px; display:block;">
       </div>
     {% else %}
-      <p style="color:#ff9f9f;">QR could not be generated. Please pay directly to the UPI ID below.</p>
+      <p style="color:#ff9f9f;">QR could not be generated. Please pay directly to UPI ID below.</p>
     {% endif %}
 
     <div style="background:rgba(255,255,255,0.07); padding:14px; border-radius:12px; margin-bottom:16px;">
-      <p style="margin:4px 0;"><strong>UPI ID:</strong> {{ upi_id }}</p>
-      <p style="margin:4px 0;"><strong>Name:</strong> {{ upi_name }}</p>
+      <p style="margin:4px 0;"><strong>UPI ID:</strong> {{ site._pay_upi_id }}</p>
+      <p style="margin:4px 0;"><strong>Name:</strong> {{ site._pay_upi_name }}</p>
       <p style="margin:4px 0;"><strong>Amount:</strong> ₹{{ "%.2f"|format(order.amount) }}</p>
     </div>
 
-    <p style="font-size:14px; color:var(--muted); margin-bottom:16px;">{{ payment_instructions }}</p>
+    <p style="font-size:14px; color:var(--muted); margin-bottom:16px;">{{ site.payment_instructions }}</p>
 
     <form method="post">
       <label>UTR / Transaction Reference</label>
