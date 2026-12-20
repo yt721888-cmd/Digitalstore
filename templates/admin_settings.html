@@ -42,9 +42,6 @@
 
   <div class="card">
     <h3>📄 Custom Homepage Template</h3>
-    <p style="font-size:13px; color:var(--muted); margin-bottom:10px;">
-      Upload your own `.html` template. You can use: <code>{{ '{{ products }}' }}</code>, <code>{{ '{{ hero_title }}' }}</code>, <code>{{ '{{ hero_highlight }}' }}</code>, <code>{{ '{{ site_name }}' }}</code>, <code>{{ '{{ theme_primary }}' }}</code>, <code>{{ '{{ theme_accent }}' }}</code>.
-    </p>
     <label>Upload Custom Template (.html)</label>
     <input type="file" name="custom_template_file" accept=".html">
     {% if settings.custom_template %}
