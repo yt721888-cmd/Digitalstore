@@ -23,7 +23,6 @@ CUSTOM_TEMPLATE_FOLDER = os.path.join(TEMPLATE_FOLDER, "custom")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(CUSTOM_TEMPLATE_FOLDER, exist_ok=True)
 
-# Smart DB path: persistent disk > /tmp on Render > local file
 if os.path.isdir("/var/data"):
     DB_PATH = "/var/data/store.db"
 elif os.environ.get("RENDER"):
@@ -102,6 +101,11 @@ def close_db(error):
     if db is not None:
         db.close()
 
+def row_to_dict(row):
+    if row is None:
+        return None
+    return {k: row[k] for k in row.keys()}
+
 def init_db():
     conn = _connect()
     c = conn.cursor()
@@ -171,9 +175,8 @@ def get_all_settings():
         conn.close()
 
     for k, v in DEFAULTS.items():
-        if k not in data or data[k] is None or data[k] == "":
-            if k not in data or data[k] is None:
-                data[k] = v
+        if k not in data or data[k] is None:
+            data[k] = v
     return data
 
 def save_settings(updates):
@@ -188,9 +191,6 @@ def save_settings(updates):
         conn.commit()
     finally:
         conn.close()
-
-def get_setting(key, default=""):
-    return get_all_settings().get(key, default)
 
 # ------------------------------------------------------------------
 # QR GENERATOR
@@ -264,7 +264,8 @@ def admin_required(f):
 @app.route("/")
 def index():
     db = get_db()
-    products = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    rows = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    products = [row_to_dict(r) for r in rows]
     site = get_all_settings()
 
     custom_tpl = (site.get("custom_template") or "").strip()
@@ -272,27 +273,29 @@ def index():
         tpl_path = os.path.join(CUSTOM_TEMPLATE_FOLDER, custom_tpl)
         if os.path.isfile(tpl_path):
             try:
-                return render_template(f"custom/{custom_tpl}", products=products, site=site, settings=site, **site)
+                return render_template(f"custom/{custom_tpl}", products=products, site=site)
             except Exception as e:
                 print("Custom template error:", e)
 
-    return render_template("index.html", products=products, site=site, settings=site, **site)
+    return render_template("index.html", products=products, site=site)
 
 @app.route("/product/<int:pid>")
 def product(pid):
     db = get_db()
-    p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-    if not p:
+    row = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    if not row:
         return "Product not found", 404
+    p = row_to_dict(row)
     site = get_all_settings()
-    return render_template("product.html", p=p, site=site, settings=site, **site)
+    return render_template("product.html", p=p, site=site)
 
 @app.route("/checkout/<int:pid>", methods=["GET", "POST"])
 def checkout(pid):
     db = get_db()
-    p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-    if not p:
+    row = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    if not row:
         return "Product not found", 404
+    p = row_to_dict(row)
     site = get_all_settings()
 
     if request.method == "POST":
@@ -322,17 +325,20 @@ def checkout(pid):
             flash("Could not create order. Try again.", "error")
             return redirect(url_for("checkout", pid=pid))
 
-    return render_template("checkout.html", pay_step=False, p=p, site=site, settings=site, **site)
+    return render_template("checkout.html", pay_step=False, p=p, site=site)
 
 @app.route("/pay/<int:order_id>", methods=["GET", "POST"])
 def pay(order_id):
     db = get_db()
-    order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
-    if not order:
+    order_row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    if not order_row:
         return "Order not found", 404
-    product = db.execute("SELECT * FROM products WHERE id=?", (order["product_id"],)).fetchone()
-    if not product:
+    order = row_to_dict(order_row)
+
+    prod_row = db.execute("SELECT * FROM products WHERE id=?", (order["product_id"],)).fetchone()
+    if not prod_row:
         return "Product not found", 404
+    product_dict = row_to_dict(prod_row)
 
     site = get_all_settings()
 
@@ -345,31 +351,32 @@ def pay(order_id):
         db.commit()
         return redirect(url_for("thank_you", order_id=order_id))
 
-    upi_id = site.get("upi_id") or "nephron-here@ptyes"
-    upi_name = site.get("upi_name") or "Digital Store"
-    qr = make_upi_qr(upi_id, upi_name, amount=order["amount"])
+    upi_id_val = site.get("upi_id") or "nephron-here@ptyes"
+    upi_name_val = site.get("upi_name") or "Digital Store"
+    qr = make_upi_qr(upi_id_val, upi_name_val, amount=order["amount"])
+
+    # Store payment info inside site dict to avoid duplicate kwargs
+    site["_pay_upi_id"] = upi_id_val
+    site["_pay_upi_name"] = upi_name_val
 
     return render_template(
         "checkout.html",
         pay_step=True,
         order=order,
-        p=product,
-        upi_id=upi_id,
-        upi_name=upi_name,
+        p=product_dict,
         qr=qr,
-        site=site,
-        settings=site,
-        **site
+        site=site
     )
 
 @app.route("/thank-you/<int:order_id>")
 def thank_you(order_id):
     db = get_db()
-    order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
-    if not order:
+    row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    if not row:
         return "Order not found", 404
+    order = row_to_dict(row)
     site = get_all_settings()
-    return render_template("thank_you.html", order=order, site=site, settings=site, **site)
+    return render_template("thank_you.html", order=order, site=site)
 
 # ------------------------------------------------------------------
 # ADMIN PANEL (PRIVATE URL)
@@ -384,7 +391,7 @@ def admin_login():
             session["admin"] = True
             return redirect(url_for("admin_dashboard"))
         flash("Wrong password", "error")
-    return render_template("admin_login.html", site=site, settings=site, **site)
+    return render_template("admin_login.html", site=site)
 
 @app.route(f"/{ADMIN_PANEL_PATH}/logout")
 def admin_logout():
@@ -409,16 +416,18 @@ def admin_dashboard():
         "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?", (cutoff,)
     ).fetchone()["c"]
 
-    recent_orders = db.execute(
+    recent_rows = db.execute(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC LIMIT 10"
     ).fetchall()
+    recent_orders = [row_to_dict(r) for r in recent_rows]
 
-    sales = db.execute(
+    sales_rows = db.execute(
         "SELECT p.title, COUNT(o.id) cnt, COALESCE(SUM(o.amount),0) rev "
         "FROM products p LEFT JOIN orders o ON o.product_id=p.id AND o.status='approved' "
         "GROUP BY p.id ORDER BY cnt DESC"
     ).fetchall()
+    sales = [row_to_dict(r) for r in sales_rows]
 
     site = get_all_settings()
     return render_template(
@@ -433,17 +442,16 @@ def admin_dashboard():
         active_users=active_users,
         recent_orders=recent_orders,
         sales=sales,
-        site=site,
-        settings=site,
-        **site
+        site=site
     )
 
 @app.route(f"/{ADMIN_PANEL_PATH}/products")
 @admin_required
 def admin_products():
-    products = get_db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    rows = get_db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    products = [row_to_dict(r) for r in rows]
     site = get_all_settings()
-    return render_template("admin_products.html", products=products, site=site, settings=site, **site)
+    return render_template("admin_products.html", products=products, site=site)
 
 @app.route(f"/{ADMIN_PANEL_PATH}/products/add", methods=["POST"])
 @admin_required
@@ -476,9 +484,10 @@ def admin_product_add():
 @admin_required
 def admin_product_update(pid):
     db = get_db()
-    p = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-    if not p:
+    row = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    if not row:
         return "Not found", 404
+    p = row_to_dict(row)
 
     title = request.form.get("title", p["title"]).strip()
     description = request.form.get("description", p["description"]).strip()
@@ -514,13 +523,13 @@ def admin_product_delete(pid):
 @app.route(f"/{ADMIN_PANEL_PATH}/orders")
 @admin_required
 def admin_orders():
-    db = get_db()
-    orders = db.execute(
+    rows = get_db().execute(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC"
     ).fetchall()
+    orders = [row_to_dict(r) for r in rows]
     site = get_all_settings()
-    return render_template("admin_orders.html", orders=orders, site=site, settings=site, **site)
+    return render_template("admin_orders.html", orders=orders, site=site)
 
 @app.route(f"/{ADMIN_PANEL_PATH}/orders/<int:oid>/approve", methods=["POST"])
 @admin_required
@@ -560,7 +569,6 @@ def admin_settings():
             if key in request.form:
                 updates[key] = request.form.get(key, "").strip()
 
-        # Custom template upload
         tpl_file = request.files.get("custom_template_file")
         if tpl_file and tpl_file.filename:
             fname = secure_filename(tpl_file.filename)
@@ -573,7 +581,7 @@ def admin_settings():
 
         if request.form.get("remove_custom_template") == "1":
             updates["custom_template"] = ""
-            flash("Custom template removed. Default homepage active.", "success")
+            flash("Custom template removed.", "success")
 
         save_settings(updates)
         flash("All settings saved successfully.", "success")
@@ -582,8 +590,7 @@ def admin_settings():
     site = get_all_settings()
     qr = make_upi_qr(site.get("upi_id") or "nephron-here@ptyes",
                      site.get("upi_name") or "Digital Store")
-    # CRITICAL FIX: pass settings=site AND site=site AND **site
-    return render_template("admin_settings.html", settings=site, site=site, qr=qr, **site)
+    return render_template("admin_settings.html", settings=site, site=site, qr=qr)
 
 @app.route("/api/active")
 @admin_required
