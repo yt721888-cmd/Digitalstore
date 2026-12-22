@@ -12,8 +12,13 @@ from flask import (
 from werkzeug.utils import secure_filename
 import qrcode
 
+try:
+    import libsql
+except Exception:
+    libsql = None
+
 # ------------------------------------------------------------------
-# PATHS & CONFIG
+# CONFIG
 # ------------------------------------------------------------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
@@ -23,16 +28,13 @@ CUSTOM_TEMPLATE_FOLDER = os.path.join(TEMPLATE_FOLDER, "custom")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(CUSTOM_TEMPLATE_FOLDER, exist_ok=True)
 
-if os.path.isdir("/var/data"):
-    DB_PATH = "/var/data/store.db"
-elif os.environ.get("RENDER"):
-    DB_PATH = "/tmp/store.db"
-else:
-    DB_PATH = os.path.join(BASE_DIR, "store.db")
+TURSO_URL = os.environ.get("TURSO_DATABASE_URL", "").strip()
+TURSO_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+DB_PATH = "/tmp/store.db"
 
-ADMIN_PASSWORD = "1538"
+DEFAULT_ADMIN_PASSWORD = "1538"
 ADMIN_PANEL_PATH = "panel-1538"
-SECRET_KEY = "change-this-to-random-string-998877"
+SECRET_KEY = os.environ.get("SECRET_KEY", "change-this-to-random-string-998877")
 
 app = Flask(
     __name__,
@@ -45,9 +47,6 @@ app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.jinja_env.auto_reload = True
 
-# ------------------------------------------------------------------
-# DEFAULT SETTINGS
-# ------------------------------------------------------------------
 DEFAULTS = {
     "site_name": "Digital Store",
     "upi_id": "nephron-here@ptyes",
@@ -74,13 +73,18 @@ DEFAULTS = {
     "theme_muted": "#b8b8d0",
     "highlight_color": "#a29bfe",
     "highlight_color2": "#00d2d3",
-    "custom_template": ""
+    "custom_template": "",
+    "custom_bg_url": "",
+    "admin_password": DEFAULT_ADMIN_PASSWORD
 }
 
 # ------------------------------------------------------------------
-# DB HELPERS
+# DB CONNECTION (TURSO FIRST, LOCAL FALLBACK)
 # ------------------------------------------------------------------
 def _connect():
+    if TURSO_URL and TURSO_TOKEN and libsql is not None:
+        return libsql.connect(database=TURSO_URL, auth_token=TURSO_TOKEN)
+
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
@@ -99,12 +103,21 @@ def get_db():
 def close_db(error):
     db = g.pop("db", None)
     if db is not None:
-        db.close()
+        try:
+            db.close()
+        except Exception:
+            pass
 
 def row_to_dict(row):
     if row is None:
         return None
-    return {k: row[k] for k in row.keys()}
+    try:
+        return {k: row[k] for k in row.keys()}
+    except Exception:
+        try:
+            return dict(row)
+        except Exception:
+            return {}
 
 def init_db():
     conn = _connect()
@@ -116,6 +129,7 @@ def init_db():
         description TEXT,
         price REAL NOT NULL,
         image TEXT,
+        image_url TEXT,
         delivery_note TEXT,
         created_at TEXT
     )""")
@@ -145,34 +159,51 @@ def init_db():
         visited_at TEXT
     )""")
 
+    try:
+        c.execute("ALTER TABLE products ADD COLUMN image_url TEXT")
+    except Exception:
+        pass
+
     for k, v in DEFAULTS.items():
         c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (k, v))
 
     row = c.execute("SELECT COUNT(*) FROM products").fetchone()
-    if row and row[0] == 0:
+    count = row[0] if row else 0
+    if count == 0:
         c.execute(
             "INSERT INTO products(title,description,price,image,delivery_note,created_at) "
             "VALUES (?,?,?,?,?,?)",
             (
                 "Reel Bundle Pack",
                 "50+ trending reel templates + editing presets. Instant delivery after payment approval.",
-                199.0,
-                "",
-                "Download link will be emailed after approval.",
+                199.0, "", "Download link will be emailed after approval.",
                 datetime.utcnow().isoformat()
             )
         )
 
     conn.commit()
-    conn.close()
+    try:
+        conn.close()
+    except Exception:
+        pass
 
 def get_all_settings():
     conn = _connect()
+    data = {}
     try:
-        rows = conn.execute("SELECT key,value FROM settings").fetchall()
-        data = {r["key"]: (r["value"] if r["value"] is not None else "") for r in rows}
+        cur = conn.execute("SELECT key,value FROM settings")
+        for r in cur.fetchall():
+            try:
+                data[r[0]] = r[1] if r[1] is not None else ""
+            except Exception:
+                pass
+    except Exception:
+        data = {}
     finally:
-        conn.close()
+        try:
+            conn.close()
+        except Exception:
+            pass
 
     for k, v in DEFAULTS.items():
         if k not in data or data[k] is None:
@@ -190,10 +221,18 @@ def save_settings(updates):
             )
         conn.commit()
     finally:
-        conn.close()
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+def get_admin_password():
+    data = get_all_settings()
+    pw = (data.get("admin_password") or "").strip()
+    return pw if pw else DEFAULT_ADMIN_PASSWORD
 
 # ------------------------------------------------------------------
-# QR GENERATOR
+# QR
 # ------------------------------------------------------------------
 def make_upi_qr(upi_id, name="", amount=None):
     try:
@@ -206,19 +245,14 @@ def make_upi_qr(upi_id, name="", amount=None):
         params += "&cu=INR"
         upi_uri = f"upi://pay?{params}"
 
-        qr = qrcode.QRCode(
-            version=None,
-            box_size=10,
-            border=4,
-            error_correction=qrcode.constants.ERROR_CORRECT_M
-        )
+        qr = qrcode.QRCode(version=None, box_size=10, border=4,
+                           error_correction=qrcode.constants.ERROR_CORRECT_M)
         qr.add_data(upi_uri)
         qr.make(fit=True)
         img = qr.make_image(fill_color="black", back_color="white")
         buf = io.BytesIO()
         img.save(buf, format="PNG")
-        b64 = base64.b64encode(buf.getvalue()).decode()
-        return "data:image/png;base64," + b64
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
     except Exception as e:
         print("QR error:", e)
         return ""
@@ -233,8 +267,8 @@ def track_visitor():
     if request.path.startswith(f"/{ADMIN_PANEL_PATH}") or request.path.startswith("/api"):
         return
     try:
-        db = get_db()
-        db.execute(
+        conn = _connect()
+        conn.execute(
             "INSERT INTO visitors(ip,user_agent,path,visited_at) VALUES(?,?,?,?)",
             (
                 request.remote_addr or "",
@@ -243,7 +277,8 @@ def track_visitor():
                 datetime.utcnow().isoformat()
             )
         )
-        db.commit()
+        conn.commit()
+        conn.close()
     except Exception:
         pass
 
@@ -263,8 +298,9 @@ def admin_required(f):
 # ------------------------------------------------------------------
 @app.route("/")
 def index():
-    db = get_db()
-    rows = db.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    conn = _connect()
+    rows = conn.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    conn.close()
     products = [row_to_dict(r) for r in rows]
     site = get_all_settings()
 
@@ -281,8 +317,9 @@ def index():
 
 @app.route("/product/<int:pid>")
 def product(pid):
-    db = get_db()
-    row = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    conn = _connect()
+    row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    conn.close()
     if not row:
         return "Product not found", 404
     p = row_to_dict(row)
@@ -291,9 +328,10 @@ def product(pid):
 
 @app.route("/checkout/<int:pid>", methods=["GET", "POST"])
 def checkout(pid):
-    db = get_db()
-    row = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    conn = _connect()
+    row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
     if not row:
+        conn.close()
         return "Product not found", 404
     p = row_to_dict(row)
     site = get_all_settings()
@@ -302,60 +340,68 @@ def checkout(pid):
         email = request.form.get("email", "").strip()
         name = request.form.get("name", "").strip()
         if not email or "@" not in email:
+            conn.close()
             flash("Please enter a valid email address.", "error")
             return redirect(url_for("checkout", pid=pid))
 
         try:
-            cur = db.execute(
+            cur = conn.execute(
                 "INSERT INTO orders(product_id,buyer_email,buyer_name,amount,status,created_at) "
                 "VALUES(?,?,?,?,?,?)",
                 (pid, email, name, float(p["price"]), "pending", datetime.utcnow().isoformat())
             )
-            db.commit()
+            conn.commit()
             order_id = cur.lastrowid
             if not order_id:
-                order_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+                r2 = conn.execute("SELECT last_insert_rowid()").fetchone()
+                order_id = r2[0] if r2 else None
+            conn.close()
             return redirect(url_for("pay", order_id=order_id))
         except Exception as e:
+            print("Checkout error:", e)
             try:
-                db.rollback()
+                conn.rollback()
             except Exception:
                 pass
-            print("Checkout error:", e)
+            conn.close()
             flash("Could not create order. Try again.", "error")
             return redirect(url_for("checkout", pid=pid))
 
+    conn.close()
     return render_template("checkout.html", pay_step=False, p=p, site=site)
 
 @app.route("/pay/<int:order_id>", methods=["GET", "POST"])
 def pay(order_id):
-    db = get_db()
-    order_row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    conn = _connect()
+    order_row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     if not order_row:
+        conn.close()
         return "Order not found", 404
     order = row_to_dict(order_row)
 
-    prod_row = db.execute("SELECT * FROM products WHERE id=?", (order["product_id"],)).fetchone()
+    prod_row = conn.execute("SELECT * FROM products WHERE id=?", (order["product_id"],)).fetchone()
     if not prod_row:
+        conn.close()
         return "Product not found", 404
     product_dict = row_to_dict(prod_row)
-
     site = get_all_settings()
 
     if request.method == "POST":
         utr = request.form.get("utr", "").strip()
         if len(utr) < 6:
-            flash("Please enter a valid UTR / transaction reference.", "error")
+            conn.close()
+            flash("Please enter a valid UTR.", "error")
             return redirect(url_for("pay", order_id=order_id))
-        db.execute("UPDATE orders SET utr=? WHERE id=?", (utr, order_id))
-        db.commit()
+        conn.execute("UPDATE orders SET utr=? WHERE id=?", (utr, order_id))
+        conn.commit()
+        conn.close()
         return redirect(url_for("thank_you", order_id=order_id))
 
     upi_id_val = site.get("upi_id") or "nephron-here@ptyes"
     upi_name_val = site.get("upi_name") or "Digital Store"
     qr = make_upi_qr(upi_id_val, upi_name_val, amount=order["amount"])
+    conn.close()
 
-    # Store payment info inside site dict to avoid duplicate kwargs
     site["_pay_upi_id"] = upi_id_val
     site["_pay_upi_name"] = upi_name_val
 
@@ -370,8 +416,9 @@ def pay(order_id):
 
 @app.route("/thank-you/<int:order_id>")
 def thank_you(order_id):
-    db = get_db()
-    row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    conn = _connect()
+    row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    conn.close()
     if not row:
         return "Order not found", 404
     order = row_to_dict(row)
@@ -379,7 +426,7 @@ def thank_you(order_id):
     return render_template("thank_you.html", order=order, site=site)
 
 # ------------------------------------------------------------------
-# ADMIN PANEL (PRIVATE URL)
+# ADMIN
 # ------------------------------------------------------------------
 @app.route(f"/{ADMIN_PANEL_PATH}", methods=["GET", "POST"])
 def admin_login():
@@ -387,7 +434,7 @@ def admin_login():
     if session.get("admin"):
         return redirect(url_for("admin_dashboard"))
     if request.method == "POST":
-        if request.form.get("password") == ADMIN_PASSWORD:
+        if request.form.get("password") == get_admin_password():
             session["admin"] = True
             return redirect(url_for("admin_dashboard"))
         flash("Wrong password", "error")
@@ -401,32 +448,34 @@ def admin_logout():
 @app.route(f"/{ADMIN_PANEL_PATH}/dashboard")
 @admin_required
 def admin_dashboard():
-    db = get_db()
-    total_products = db.execute("SELECT COUNT(*) c FROM products").fetchone()["c"]
-    total_orders = db.execute("SELECT COUNT(*) c FROM orders").fetchone()["c"]
-    pending_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='pending'").fetchone()["c"]
-    approved_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='approved'").fetchone()["c"]
-    rejected_orders = db.execute("SELECT COUNT(*) c FROM orders WHERE status='rejected'").fetchone()["c"]
+    conn = _connect()
+    total_products = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
+    total_orders = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+    pending_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE status='pending'").fetchone()[0]
+    approved_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE status='approved'").fetchone()[0]
+    rejected_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE status='rejected'").fetchone()[0]
 
-    total_visitors = db.execute("SELECT COUNT(DISTINCT ip) c FROM visitors").fetchone()["c"]
-    total_views = db.execute("SELECT COUNT(*) c FROM visitors").fetchone()["c"]
+    total_visitors = conn.execute("SELECT COUNT(DISTINCT ip) FROM visitors").fetchone()[0]
+    total_views = conn.execute("SELECT COUNT(*) FROM visitors").fetchone()[0]
 
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
-    active_users = db.execute(
-        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?", (cutoff,)
-    ).fetchone()["c"]
+    active_users = conn.execute(
+        "SELECT COUNT(DISTINCT ip) FROM visitors WHERE visited_at >= ?", (cutoff,)
+    ).fetchone()[0]
 
-    recent_rows = db.execute(
+    recent_rows = conn.execute(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC LIMIT 10"
     ).fetchall()
-    recent_orders = [row_to_dict(r) for r in recent_rows]
 
-    sales_rows = db.execute(
+    sales_rows = conn.execute(
         "SELECT p.title, COUNT(o.id) cnt, COALESCE(SUM(o.amount),0) rev "
         "FROM products p LEFT JOIN orders o ON o.product_id=p.id AND o.status='approved' "
         "GROUP BY p.id ORDER BY cnt DESC"
     ).fetchall()
+    conn.close()
+
+    recent_orders = [row_to_dict(r) for r in recent_rows]
     sales = [row_to_dict(r) for r in sales_rows]
 
     site = get_all_settings()
@@ -448,7 +497,9 @@ def admin_dashboard():
 @app.route(f"/{ADMIN_PANEL_PATH}/products")
 @admin_required
 def admin_products():
-    rows = get_db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    conn = _connect()
+    rows = conn.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+    conn.close()
     products = [row_to_dict(r) for r in rows]
     site = get_all_settings()
     return render_template("admin_products.html", products=products, site=site)
@@ -463,70 +514,78 @@ def admin_product_add():
     except Exception:
         price = 0.0
     delivery_note = request.form.get("delivery_note", "").strip()
-    image_file = request.files.get("image")
+    image_url = request.form.get("image_url", "").strip()
 
+    image_file = request.files.get("image")
     image_filename = ""
     if image_file and image_file.filename:
         image_filename = secure_filename(image_file.filename)
         image_file.save(os.path.join(UPLOAD_FOLDER, image_filename))
 
-    db = get_db()
-    db.execute(
-        "INSERT INTO products(title,description,price,image,delivery_note,created_at) "
-        "VALUES(?,?,?,?,?,?)",
-        (title, description, price, image_filename, delivery_note, datetime.utcnow().isoformat())
+    conn = _connect()
+    conn.execute(
+        "INSERT INTO products(title,description,price,image,image_url,delivery_note,created_at) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (title, description, price, image_filename, image_url, delivery_note, datetime.utcnow().isoformat())
     )
-    db.commit()
+    conn.commit()
+    conn.close()
     flash("Product added successfully.", "success")
     return redirect(url_for("admin_products"))
 
 @app.route(f"/{ADMIN_PANEL_PATH}/products/update/<int:pid>", methods=["POST"])
 @admin_required
 def admin_product_update(pid):
-    db = get_db()
-    row = db.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    conn = _connect()
+    row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
     if not row:
+        conn.close()
         return "Not found", 404
     p = row_to_dict(row)
 
     title = request.form.get("title", p["title"]).strip()
-    description = request.form.get("description", p["description"]).strip()
+    description = request.form.get("description", p.get("description") or "").strip()
     try:
         price = float(request.form.get("price", p["price"]) or p["price"])
     except Exception:
         price = float(p["price"])
-    delivery_note = request.form.get("delivery_note", p["delivery_note"] or "").strip()
+    delivery_note = request.form.get("delivery_note", p.get("delivery_note") or "").strip()
+    image_url = request.form.get("image_url", p.get("image_url") or "").strip()
 
-    image_filename = p["image"] or ""
+    image_filename = p.get("image") or ""
     image_file = request.files.get("image")
     if image_file and image_file.filename:
         image_filename = secure_filename(image_file.filename)
         image_file.save(os.path.join(UPLOAD_FOLDER, image_filename))
 
-    db.execute(
-        "UPDATE products SET title=?, description=?, price=?, image=?, delivery_note=? WHERE id=?",
-        (title, description, price, image_filename, delivery_note, pid)
+    conn.execute(
+        "UPDATE products SET title=?, description=?, price=?, image=?, image_url=?, delivery_note=? WHERE id=?",
+        (title, description, price, image_filename, image_url, delivery_note, pid)
     )
-    db.commit()
+    conn.commit()
+    conn.close()
     flash("Product updated.", "success")
     return redirect(url_for("admin_products"))
 
 @app.route(f"/{ADMIN_PANEL_PATH}/products/delete/<int:pid>", methods=["POST"])
 @admin_required
 def admin_product_delete(pid):
-    db = get_db()
-    db.execute("DELETE FROM products WHERE id=?", (pid,))
-    db.commit()
+    conn = _connect()
+    conn.execute("DELETE FROM products WHERE id=?", (pid,))
+    conn.commit()
+    conn.close()
     flash("Product deleted.", "success")
     return redirect(url_for("admin_products"))
 
 @app.route(f"/{ADMIN_PANEL_PATH}/orders")
 @admin_required
 def admin_orders():
-    rows = get_db().execute(
+    conn = _connect()
+    rows = conn.execute(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC"
     ).fetchall()
+    conn.close()
     orders = [row_to_dict(r) for r in rows]
     site = get_all_settings()
     return render_template("admin_orders.html", orders=orders, site=site)
@@ -534,19 +593,21 @@ def admin_orders():
 @app.route(f"/{ADMIN_PANEL_PATH}/orders/<int:oid>/approve", methods=["POST"])
 @admin_required
 def admin_order_approve(oid):
-    db = get_db()
-    db.execute("UPDATE orders SET status='approved', approved_at=? WHERE id=?",
-               (datetime.utcnow().isoformat(), oid))
-    db.commit()
+    conn = _connect()
+    conn.execute("UPDATE orders SET status='approved', approved_at=? WHERE id=?",
+                 (datetime.utcnow().isoformat(), oid))
+    conn.commit()
+    conn.close()
     flash("Order approved.", "success")
     return redirect(url_for("admin_orders"))
 
 @app.route(f"/{ADMIN_PANEL_PATH}/orders/<int:oid>/reject", methods=["POST"])
 @admin_required
 def admin_order_reject(oid):
-    db = get_db()
-    db.execute("UPDATE orders SET status='rejected' WHERE id=?", (oid,))
-    db.commit()
+    conn = _connect()
+    conn.execute("UPDATE orders SET status='rejected' WHERE id=?", (oid,))
+    conn.commit()
+    conn.close()
     flash("Order rejected.", "success")
     return redirect(url_for("admin_orders"))
 
@@ -562,12 +623,26 @@ def admin_settings():
             "section_title", "footer_tagline", "payment_instructions",
             "theme_primary", "theme_accent", "theme_bg1", "theme_bg2", "theme_bg3",
             "theme_card", "theme_text", "theme_muted",
-            "highlight_color", "highlight_color2"
+            "highlight_color", "highlight_color2",
+            "custom_bg_url"
         ]
         updates = {}
         for key in keys:
             if key in request.form:
                 updates[key] = request.form.get(key, "").strip()
+
+        # Change admin password
+        new_pw = request.form.get("new_admin_password", "").strip()
+        confirm_pw = request.form.get("confirm_admin_password", "").strip()
+        if new_pw:
+            if new_pw == confirm_pw:
+                if len(new_pw) >= 3:
+                    updates["admin_password"] = new_pw
+                    flash("Admin password updated permanently.", "success")
+                else:
+                    flash("Password must be at least 3 characters.", "error")
+            else:
+                flash("New password and confirm password do not match.", "error")
 
         tpl_file = request.files.get("custom_template_file")
         if tpl_file and tpl_file.filename:
@@ -596,10 +671,11 @@ def admin_settings():
 @admin_required
 def api_active():
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
-    db = get_db()
-    active = db.execute(
-        "SELECT COUNT(DISTINCT ip) c FROM visitors WHERE visited_at >= ?", (cutoff,)
-    ).fetchone()["c"]
+    conn = _connect()
+    active = conn.execute(
+        "SELECT COUNT(DISTINCT ip) FROM visitors WHERE visited_at >= ?", (cutoff,)
+    ).fetchone()[0]
+    conn.close()
     return jsonify(active=active)
 
 # ------------------------------------------------------------------
