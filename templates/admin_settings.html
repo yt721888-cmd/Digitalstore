@@ -7,6 +7,19 @@
 
 <form method="post" enctype="multipart/form-data">
 
+  <!-- PASSWORD CHANGE -->
+  <div class="card">
+    <h3>🔑 Change Admin Panel Password</h3>
+    <p style="font-size:13px; color:var(--muted); margin-bottom:10px;">
+      Current password is saved permanently in your Turso cloud database. Leave blank to keep current password.
+    </p>
+    <label>New Password</label>
+    <input type="password" name="new_admin_password" placeholder="Enter new password">
+    <label>Confirm New Password</label>
+    <input type="password" name="confirm_admin_password" placeholder="Re-enter new password">
+  </div>
+
+  <!-- QUICK THEMES -->
   <div class="card">
     <h3>🎨 Quick Color Themes</h3>
     <div style="display:flex; flex-wrap:wrap; gap:10px;">
@@ -23,6 +36,7 @@
     </div>
   </div>
 
+  <!-- COLORS -->
   <div class="card">
     <h3>🎨 Website Colors</h3>
     <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:14px;">
@@ -40,18 +54,26 @@
     <input type="text" name="theme_card" value="{{ settings.theme_card }}">
   </div>
 
+  <!-- CUSTOM TEMPLATE + BG IMAGE URL -->
   <div class="card">
-    <h3>📄 Custom Homepage Template</h3>
+    <h3>📄 Custom Homepage Template & Background Image</h3>
     <label>Upload Custom Template (.html)</label>
     <input type="file" name="custom_template_file" accept=".html">
     {% if settings.custom_template %}
-      <p style="font-size:13px; color:#55efc4;">Active: <strong>{{ settings.custom_template }}</strong></p>
+      <p style="font-size:13px; color:#55efc4;">Active template: <strong>{{ settings.custom_template }}</strong></p>
       <label style="display:flex; align-items:center; gap:8px;">
         <input type="checkbox" name="remove_custom_template" value="1" style="width:auto; margin:0;"> Remove custom template
       </label>
     {% endif %}
+
+    <label style="margin-top:14px;">Custom Website Background Image URL (permanent until changed)</label>
+    <input type="url" name="custom_bg_url" value="{{ settings.custom_bg_url }}" placeholder="https://i.imgur.com/xxxx.jpg">
+    <p style="font-size:12px; color:var(--muted);">
+      Paste a direct image link here to replace the animated gradient background with your own image. Leave blank to use gradient colors above.
+    </p>
   </div>
 
+  <!-- HOMEPAGE TEXTS -->
   <div class="card">
     <h3>🏠 Homepage Texts</h3>
     <label>Top Badge</label><input type="text" name="hero_badge" value="{{ settings.hero_badge }}">
@@ -62,6 +84,7 @@
     <label>Footer Tagline</label><input type="text" name="footer_tagline" value="{{ settings.footer_tagline }}">
   </div>
 
+  <!-- PAYMENT -->
   <div class="card">
     <h3>💳 Payment & UPI</h3>
     <label>Site Name</label><input type="text" name="site_name" value="{{ settings.site_name }}">
@@ -70,6 +93,7 @@
     <label>Payment Instructions</label><textarea name="payment_instructions" rows="3">{{ settings.payment_instructions }}</textarea>
   </div>
 
+  <!-- CONTACT -->
   <div class="card">
     <h3>📞 Contact Info</h3>
     <label>Email</label><input type="email" name="contact_email" value="{{ settings.contact_email }}">
