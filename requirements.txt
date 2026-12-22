@@ -3,4 +3,4 @@ qrcode[pil]==7.4.2
 Pillow>=10.2.0
 Werkzeug==3.0.1
 gunicorn==21.2.0
-libsql==0.1.11
+requests==2.31.0
