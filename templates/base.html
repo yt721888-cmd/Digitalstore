@@ -20,17 +20,23 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+    {% if site.custom_bg_url %}
+    background: url('{{ site.custom_bg_url }}') center/cover no-repeat fixed;
+    {% else %}
     background: linear-gradient(-45deg, var(--bg1), var(--bg2), var(--bg3), var(--bg1));
     background-size: 400% 400%;
     animation: gradientBG 15s ease infinite;
+    {% endif %}
     color: var(--text);
     min-height: 100vh;
   }
+  {% if not site.custom_bg_url %}
   @keyframes gradientBG {
     0% { background-position: 0% 50%; }
     50% { background-position: 100% 50%; }
     100% { background-position: 0% 50%; }
   }
+  {% endif %}
   a { color: var(--accent); text-decoration: none; }
   header {
     position: sticky; top: 0; z-index: 100;
