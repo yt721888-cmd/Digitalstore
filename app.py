@@ -1,7 +1,9 @@
 import os
 import io
 import base64
+import json
 import sqlite3
+import requests
 from datetime import datetime, timedelta
 from functools import wraps
 
@@ -11,11 +13,6 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 import qrcode
-
-try:
-    import libsql
-except Exception:
-    libsql = None
 
 # ------------------------------------------------------------------
 # CONFIG
@@ -30,7 +27,7 @@ os.makedirs(CUSTOM_TEMPLATE_FOLDER, exist_ok=True)
 
 TURSO_URL = os.environ.get("TURSO_DATABASE_URL", "").strip()
 TURSO_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
-DB_PATH = "/tmp/store.db"
+LOCAL_DB = "/tmp/store.db"
 
 DEFAULT_ADMIN_PASSWORD = "1538"
 ADMIN_PANEL_PATH = "panel-1538"
@@ -75,17 +72,95 @@ DEFAULTS = {
     "highlight_color2": "#00d2d3",
     "custom_template": "",
     "custom_bg_url": "",
-    "admin_password": DEFAULT_ADMIN_PASSWORD
+    "admin_password": DEFAULT_ADMIN_PASSWORD,
 }
 
 # ------------------------------------------------------------------
-# DB CONNECTION (TURSO FIRST, LOCAL FALLBACK)
+# TURSO HTTP CLIENT + LOCAL SQLITE ENGINE
 # ------------------------------------------------------------------
-def _connect():
-    if TURSO_URL and TURSO_TOKEN and libsql is not None:
-        return libsql.connect(database=TURSO_URL, auth_token=TURSO_TOKEN)
+def use_turso():
+    return bool(TURSO_URL and TURSO_TOKEN)
 
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
+def turso_http_url():
+    url = TURSO_URL
+    if url.startswith("libsql://"):
+        url = "https://" + url[len("libsql://"):]
+    return url.rstrip("/") + "/v2/pipeline"
+
+def sqlite_value_to_arg(val):
+    if val is None:
+        return {"type": "null"}
+    if isinstance(val, bool):
+        return {"type": "integer", "value": str(int(val))}
+    if isinstance(val, int):
+        return {"type": "integer", "value": str(val)}
+    if isinstance(val, float):
+        return {"type": "float", "value": val}
+    return {"type": "text", "value": str(val)}
+
+def arg_to_python(arg):
+    if not isinstance(arg, dict):
+        return None
+    t = arg.get("type")
+    v = arg.get("value")
+    if t == "null" or v is None:
+        return None
+    if t == "integer":
+        try:
+            return int(v)
+        except Exception:
+            return v
+    if t == "float":
+        try:
+            return float(v)
+        except Exception:
+            return v
+    return v
+
+def turso_execute(sql, args=None, fetch=False):
+    """Execute one SQL statement against Turso HTTP pipeline API."""
+    stmt = {"sql": sql}
+    if args:
+        stmt["args"] = [sqlite_value_to_arg(a) for a in args]
+
+    payload = {"requests": [{"type": "execute", "stmt": stmt}, {"type": "close"}]}
+    headers = {
+        "Authorization": f"Bearer {TURSO_TOKEN}",
+        "Content-Type": "application/json",
+    }
+
+    resp = requests.post(turso_http_url(), headers=headers, json=payload, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+
+    results = data.get("results") or []
+    if not results:
+        return [] if fetch else None
+
+    first = results[0]
+    if first.get("type") == "error":
+        err = first.get("error") or {}
+        raise RuntimeError(err.get("message", "Turso SQL error"))
+
+    if not fetch:
+        return None
+
+    response = first.get("response") or {}
+    result = response.get("result") or {}
+    rows_raw = result.get("rows") or []
+    cols = [c.get("name") for c in (result.get("cols") or [])]
+
+    rows = []
+    for r in rows_raw:
+        vals = [arg_to_python(cell) for cell in r]
+        if cols and len(cols) == len(vals):
+            rows.append(dict(zip(cols, vals)))
+        else:
+            rows.append(tuple(vals))
+    return rows
+
+def local_connect():
+    conn = sqlite3.connect(LOCAL_DB, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA journal_mode=WAL;")
@@ -94,131 +169,159 @@ def _connect():
         pass
     return conn
 
-def get_db():
-    if "db" not in g:
-        g.db = _connect()
-    return g.db
-
-@app.teardown_appcontext
-def close_db(error):
-    db = g.pop("db", None)
-    if db is not None:
+def db_query(sql, args=None):
+    """Return list of dict rows."""
+    if use_turso():
         try:
-            db.close()
-        except Exception:
-            pass
+            rows = turso_execute(sql, args, fetch=True) or []
+            return [r if isinstance(r, dict) else {"row": r} for r in rows]
+        except Exception as e:
+            print("Turso query error:", e)
 
-def row_to_dict(row):
-    if row is None:
-        return None
+    conn = local_connect()
     try:
-        return {k: row[k] for k in row.keys()}
-    except Exception:
+        cur = conn.execute(sql, args or ())
+        rows = cur.fetchall()
+        return [{k: r[k] for k in r.keys()} for r in rows]
+    finally:
+        conn.close()
+
+def db_exec(sql, args=None):
+    """Execute write statement, return lastrowid if insert."""
+    if use_turso():
         try:
-            return dict(row)
-        except Exception:
-            return {}
+            before = db_query("SELECT COUNT(*) AS c FROM products") if "products" in sql.lower() and "insert" in sql.lower() else None
+            turso_execute(sql, args, fetch=False)
+            if before is not None:
+                after = db_query("SELECT MAX(id) AS m FROM products")
+                return after[0]["m"] if after else None
+            return True
+        except Exception as e:
+            print("Turso write error:", e)
+
+    conn = local_connect()
+    try:
+        cur = conn.execute(sql, args or ())
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+def db_exec_script(statements):
+    """Run multiple CREATE/INSERT OR IGNORE statements."""
+    if use_turso():
+        for s in statements:
+            try:
+                turso_execute(s, None, fetch=False)
+            except Exception as e:
+                print("Turso init stmt error:", e)
+        return
+
+    conn = local_connect()
+    try:
+        for s in statements:
+            try:
+                conn.execute(s)
+            except Exception as e:
+                print("Local init stmt error:", e)
+        conn.commit()
+    finally:
+        conn.close()
 
 # ------------------------------------------------------------------
-# LAZY DB INITIALIZATION (fixes Render port detection)
+# LAZY INITIALIZATION
 # ------------------------------------------------------------------
-_db_initialized = False
+_db_ready = False
 
 def init_db():
-    conn = _connect()
-    c = conn.cursor()
+    stmts = [
+        """CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT,
+            price REAL NOT NULL,
+            image TEXT,
+            image_url TEXT,
+            delivery_note TEXT,
+            created_at TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL,
+            buyer_email TEXT NOT NULL,
+            buyer_name TEXT,
+            amount REAL NOT NULL,
+            utr TEXT,
+            status TEXT DEFAULT 'pending',
+            created_at TEXT,
+            approved_at TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS visitors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ip TEXT,
+            user_agent TEXT,
+            path TEXT,
+            visited_at TEXT
+        )"""
+    ]
 
-    c.execute("""CREATE TABLE IF NOT EXISTS products (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT NOT NULL,
-        description TEXT,
-        price REAL NOT NULL,
-        image TEXT,
-        image_url TEXT,
-        delivery_note TEXT,
-        created_at TEXT
-    )""")
-
-    c.execute("""CREATE TABLE IF NOT EXISTS orders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        product_id INTEGER NOT NULL,
-        buyer_email TEXT NOT NULL,
-        buyer_name TEXT,
-        amount REAL NOT NULL,
-        utr TEXT,
-        status TEXT DEFAULT 'pending',
-        created_at TEXT,
-        approved_at TEXT
-    )""")
-
-    c.execute("""CREATE TABLE IF NOT EXISTS settings (
-        key TEXT PRIMARY KEY,
-        value TEXT
-    )""")
-
-    c.execute("""CREATE TABLE IF NOT EXISTS visitors (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ip TEXT,
-        user_agent TEXT,
-        path TEXT,
-        visited_at TEXT
-    )""")
-
-    try:
-        c.execute("ALTER TABLE products ADD COLUMN image_url TEXT")
-    except Exception:
-        pass
-
+    # Insert defaults safely (escape single quotes)
     for k, v in DEFAULTS.items():
-        c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (k, v))
-
-    row = c.execute("SELECT COUNT(*) FROM products").fetchone()
-    count = row[0] if row else 0
-    if count == 0:
-        c.execute(
-            "INSERT INTO products(title,description,price,image,delivery_note,created_at) "
-            "VALUES (?,?,?,?,?,?)",
-            (
-                "Reel Bundle Pack",
-                "50+ trending reel templates + editing presets. Instant delivery after payment approval.",
-                199.0, "", "Download link will be emailed after approval.",
-                datetime.utcnow().isoformat()
-            )
+        safe_v = str(v).replace("'", "''")
+        safe_k = str(k).replace("'", "''")
+        stmts.append(
+            f"INSERT OR IGNORE INTO settings(key,value) VALUES ('{safe_k}','{safe_v}')"
         )
 
-    conn.commit()
+    db_exec_script(stmts)
+
+    # Seed first product only if table is empty
     try:
-        conn.close()
-    except Exception:
-        pass
+        rows = db_query("SELECT COUNT(*) AS c FROM products")
+        count = rows[0]["c"] if rows else 0
+        if count == 0:
+            now = datetime.utcnow().isoformat()
+            db_exec(
+                "INSERT INTO products(title,description,price,image,image_url,delivery_note,created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (
+                    "Reel Bundle Pack",
+                    "50+ trending reel templates + editing presets. Instant delivery after payment approval.",
+                    199.0,
+                    "",
+                    "",
+                    "Download link will be emailed after approval.",
+                    now
+                )
+            )
+    except Exception as e:
+        print("Seed error:", e)
 
 def ensure_db():
-    global _db_initialized
-    if not _db_initialized:
+    global _db_ready
+    if not _db_ready:
         try:
             init_db()
         except Exception as e:
             print("init_db error:", e)
-        _db_initialized = True
+        _db_ready = True
 
 def get_all_settings():
     ensure_db()
-    conn = _connect()
     data = {}
     try:
-        cur = conn.execute("SELECT key,value FROM settings")
-        for r in cur.fetchall():
-            try:
-                data[r[0]] = r[1] if r[1] is not None else ""
-            except Exception:
-                pass
-    except Exception:
-        data = {}
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        rows = db_query("SELECT key, value FROM settings")
+        for r in rows:
+            k = r.get("key")
+            v = r.get("value")
+            if k is not None:
+                data[k] = v if v is not None else ""
+    except Exception as e:
+        print("get_all_settings error:", e)
 
     for k, v in DEFAULTS.items():
         if k not in data or data[k] is None:
@@ -227,20 +330,16 @@ def get_all_settings():
 
 def save_settings(updates):
     ensure_db()
-    conn = _connect()
-    try:
-        for key, value in updates.items():
-            conn.execute(
+    for key, value in updates.items():
+        val = str(value if value is not None else "")
+        try:
+            db_exec(
                 "INSERT INTO settings(key,value) VALUES(?,?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (key, str(value if value is not None else ""))
+                (key, val)
             )
-        conn.commit()
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        except Exception as e:
+            print("save_settings error:", key, e)
 
 def get_admin_password():
     data = get_all_settings()
@@ -274,7 +373,7 @@ def make_upi_qr(upi_id, name="", amount=None):
         return ""
 
 # ------------------------------------------------------------------
-# HEALTH CHECK (for Render)
+# HEALTH CHECK (NO DB CALL — INSTANT 200 OK)
 # ------------------------------------------------------------------
 @app.route("/health")
 def health():
@@ -293,8 +392,7 @@ def track_visitor():
         return
     try:
         ensure_db()
-        conn = _connect()
-        conn.execute(
+        db_exec(
             "INSERT INTO visitors(ip,user_agent,path,visited_at) VALUES(?,?,?,?)",
             (
                 request.remote_addr or "",
@@ -303,8 +401,6 @@ def track_visitor():
                 datetime.utcnow().isoformat()
             )
         )
-        conn.commit()
-        conn.close()
     except Exception:
         pass
 
@@ -325,10 +421,7 @@ def admin_required(f):
 @app.route("/")
 def index():
     ensure_db()
-    conn = _connect()
-    rows = conn.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    conn.close()
-    products = [row_to_dict(r) for r in rows]
+    products = db_query("SELECT * FROM products ORDER BY id DESC")
     site = get_all_settings()
 
     custom_tpl = (site.get("custom_template") or "").strip()
@@ -345,92 +438,68 @@ def index():
 @app.route("/product/<int:pid>")
 def product(pid):
     ensure_db()
-    conn = _connect()
-    row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-    conn.close()
-    if not row:
+    rows = db_query("SELECT * FROM products WHERE id=?", (pid,))
+    if not rows:
         return "Product not found", 404
-    p = row_to_dict(row)
+    p = rows[0]
     site = get_all_settings()
     return render_template("product.html", p=p, site=site)
 
 @app.route("/checkout/<int:pid>", methods=["GET", "POST"])
 def checkout(pid):
     ensure_db()
-    conn = _connect()
-    row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-    if not row:
-        conn.close()
+    rows = db_query("SELECT * FROM products WHERE id=?", (pid,))
+    if not rows:
         return "Product not found", 404
-    p = row_to_dict(row)
+    p = rows[0]
     site = get_all_settings()
 
     if request.method == "POST":
         email = request.form.get("email", "").strip()
         name = request.form.get("name", "").strip()
         if not email or "@" not in email:
-            conn.close()
             flash("Please enter a valid email address.", "error")
             return redirect(url_for("checkout", pid=pid))
 
         try:
-            cur = conn.execute(
+            order_id = db_exec(
                 "INSERT INTO orders(product_id,buyer_email,buyer_name,amount,status,created_at) "
                 "VALUES(?,?,?,?,?,?)",
                 (pid, email, name, float(p["price"]), "pending", datetime.utcnow().isoformat())
             )
-            conn.commit()
-            order_id = cur.lastrowid
-            if not order_id:
-                r2 = conn.execute("SELECT last_insert_rowid()").fetchone()
-                order_id = r2[0] if r2 else None
-            conn.close()
             return redirect(url_for("pay", order_id=order_id))
         except Exception as e:
             print("Checkout error:", e)
-            try:
-                conn.rollback()
-            except Exception:
-                pass
-            conn.close()
             flash("Could not create order. Try again.", "error")
             return redirect(url_for("checkout", pid=pid))
 
-    conn.close()
     return render_template("checkout.html", pay_step=False, p=p, site=site)
 
 @app.route("/pay/<int:order_id>", methods=["GET", "POST"])
 def pay(order_id):
     ensure_db()
-    conn = _connect()
-    order_row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
-    if not order_row:
-        conn.close()
+    orders = db_query("SELECT * FROM orders WHERE id=?", (order_id,))
+    if not orders:
         return "Order not found", 404
-    order = row_to_dict(order_row)
+    order = orders[0]
 
-    prod_row = conn.execute("SELECT * FROM products WHERE id=?", (order["product_id"],)).fetchone()
-    if not prod_row:
-        conn.close()
+    prods = db_query("SELECT * FROM products WHERE id=?", (order["product_id"],))
+    if not prods:
         return "Product not found", 404
-    product_dict = row_to_dict(prod_row)
+    product_dict = prods[0]
     site = get_all_settings()
 
     if request.method == "POST":
         utr = request.form.get("utr", "").strip()
         if len(utr) < 6:
-            conn.close()
             flash("Please enter a valid UTR.", "error")
             return redirect(url_for("pay", order_id=order_id))
-        conn.execute("UPDATE orders SET utr=? WHERE id=?", (utr, order_id))
-        conn.commit()
-        conn.close()
+        db_exec("UPDATE orders SET utr=? WHERE id=?", (utr, order_id))
         return redirect(url_for("thank_you", order_id=order_id))
 
     upi_id_val = site.get("upi_id") or "nephron-here@ptyes"
     upi_name_val = site.get("upi_name") or "Digital Store"
     qr = make_upi_qr(upi_id_val, upi_name_val, amount=order["amount"])
-    conn.close()
 
     site["_pay_upi_id"] = upi_id_val
     site["_pay_upi_name"] = upi_name_val
@@ -447,12 +516,10 @@ def pay(order_id):
 @app.route("/thank-you/<int:order_id>")
 def thank_you(order_id):
     ensure_db()
-    conn = _connect()
-    row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
-    conn.close()
-    if not row:
+    rows = db_query("SELECT * FROM orders WHERE id=?", (order_id,))
+    if not rows:
         return "Order not found", 404
-    order = row_to_dict(row)
+    order = rows[0]
     site = get_all_settings()
     return render_template("thank_you.html", order=order, site=site)
 
@@ -480,35 +547,30 @@ def admin_logout():
 @admin_required
 def admin_dashboard():
     ensure_db()
-    conn = _connect()
-    total_products = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
-    total_orders = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
-    pending_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE status='pending'").fetchone()[0]
-    approved_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE status='approved'").fetchone()[0]
-    rejected_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE status='rejected'").fetchone()[0]
+    total_products = db_query("SELECT COUNT(*) AS c FROM products")[0]["c"]
+    total_orders = db_query("SELECT COUNT(*) AS c FROM orders")[0]["c"]
+    pending_orders = db_query("SELECT COUNT(*) AS c FROM orders WHERE status='pending'")[0]["c"]
+    approved_orders = db_query("SELECT COUNT(*) AS c FROM orders WHERE status='approved'")[0]["c"]
+    rejected_orders = db_query("SELECT COUNT(*) AS c FROM orders WHERE status='rejected'")[0]["c"]
 
-    total_visitors = conn.execute("SELECT COUNT(DISTINCT ip) FROM visitors").fetchone()[0]
-    total_views = conn.execute("SELECT COUNT(*) FROM visitors").fetchone()[0]
+    total_visitors = db_query("SELECT COUNT(DISTINCT ip) AS c FROM visitors")[0]["c"]
+    total_views = db_query("SELECT COUNT(*) AS c FROM visitors")[0]["c"]
 
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
-    active_users = conn.execute(
-        "SELECT COUNT(DISTINCT ip) FROM visitors WHERE visited_at >= ?", (cutoff,)
-    ).fetchone()[0]
+    active_users = db_query(
+        "SELECT COUNT(DISTINCT ip) AS c FROM visitors WHERE visited_at >= ?", (cutoff,)
+    )[0]["c"]
 
-    recent_rows = conn.execute(
+    recent_orders = db_query(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC LIMIT 10"
-    ).fetchall()
+    )
 
-    sales_rows = conn.execute(
-        "SELECT p.title, COUNT(o.id) cnt, COALESCE(SUM(o.amount),0) rev "
+    sales = db_query(
+        "SELECT p.title, COUNT(o.id) AS cnt, COALESCE(SUM(o.amount),0) AS rev "
         "FROM products p LEFT JOIN orders o ON o.product_id=p.id AND o.status='approved' "
         "GROUP BY p.id ORDER BY cnt DESC"
-    ).fetchall()
-    conn.close()
-
-    recent_orders = [row_to_dict(r) for r in recent_rows]
-    sales = [row_to_dict(r) for r in sales_rows]
+    )
 
     site = get_all_settings()
     return render_template(
@@ -530,10 +592,7 @@ def admin_dashboard():
 @admin_required
 def admin_products():
     ensure_db()
-    conn = _connect()
-    rows = conn.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-    conn.close()
-    products = [row_to_dict(r) for r in rows]
+    products = db_query("SELECT * FROM products ORDER BY id DESC")
     site = get_all_settings()
     return render_template("admin_products.html", products=products, site=site)
 
@@ -556,14 +615,11 @@ def admin_product_add():
         image_filename = secure_filename(image_file.filename)
         image_file.save(os.path.join(UPLOAD_FOLDER, image_filename))
 
-    conn = _connect()
-    conn.execute(
+    db_exec(
         "INSERT INTO products(title,description,price,image,image_url,delivery_note,created_at) "
         "VALUES(?,?,?,?,?,?,?)",
         (title, description, price, image_filename, image_url, delivery_note, datetime.utcnow().isoformat())
     )
-    conn.commit()
-    conn.close()
     flash("Product added successfully.", "success")
     return redirect(url_for("admin_products"))
 
@@ -571,12 +627,10 @@ def admin_product_add():
 @admin_required
 def admin_product_update(pid):
     ensure_db()
-    conn = _connect()
-    row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-    if not row:
-        conn.close()
+    rows = db_query("SELECT * FROM products WHERE id=?", (pid,))
+    if not rows:
         return "Not found", 404
-    p = row_to_dict(row)
+    p = rows[0]
 
     title = request.form.get("title", p["title"]).strip()
     description = request.form.get("description", p.get("description") or "").strip()
@@ -593,12 +647,10 @@ def admin_product_update(pid):
         image_filename = secure_filename(image_file.filename)
         image_file.save(os.path.join(UPLOAD_FOLDER, image_filename))
 
-    conn.execute(
+    db_exec(
         "UPDATE products SET title=?, description=?, price=?, image=?, image_url=?, delivery_note=? WHERE id=?",
         (title, description, price, image_filename, image_url, delivery_note, pid)
     )
-    conn.commit()
-    conn.close()
     flash("Product updated.", "success")
     return redirect(url_for("admin_products"))
 
@@ -606,10 +658,7 @@ def admin_product_update(pid):
 @admin_required
 def admin_product_delete(pid):
     ensure_db()
-    conn = _connect()
-    conn.execute("DELETE FROM products WHERE id=?", (pid,))
-    conn.commit()
-    conn.close()
+    db_exec("DELETE FROM products WHERE id=?", (pid,))
     flash("Product deleted.", "success")
     return redirect(url_for("admin_products"))
 
@@ -617,13 +666,10 @@ def admin_product_delete(pid):
 @admin_required
 def admin_orders():
     ensure_db()
-    conn = _connect()
-    rows = conn.execute(
+    orders = db_query(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
         "ON o.product_id=p.id ORDER BY o.id DESC"
-    ).fetchall()
-    conn.close()
-    orders = [row_to_dict(r) for r in rows]
+    )
     site = get_all_settings()
     return render_template("admin_orders.html", orders=orders, site=site)
 
@@ -631,11 +677,8 @@ def admin_orders():
 @admin_required
 def admin_order_approve(oid):
     ensure_db()
-    conn = _connect()
-    conn.execute("UPDATE orders SET status='approved', approved_at=? WHERE id=?",
-                 (datetime.utcnow().isoformat(), oid))
-    conn.commit()
-    conn.close()
+    db_exec("UPDATE orders SET status='approved', approved_at=? WHERE id=?",
+            (datetime.utcnow().isoformat(), oid))
     flash("Order approved.", "success")
     return redirect(url_for("admin_orders"))
 
@@ -643,10 +686,7 @@ def admin_order_approve(oid):
 @admin_required
 def admin_order_reject(oid):
     ensure_db()
-    conn = _connect()
-    conn.execute("UPDATE orders SET status='rejected' WHERE id=?", (oid,))
-    conn.commit()
-    conn.close()
+    db_exec("UPDATE orders SET status='rejected' WHERE id=?", (oid,))
     flash("Order rejected.", "success")
     return redirect(url_for("admin_orders"))
 
@@ -711,15 +751,14 @@ def admin_settings():
 def api_active():
     ensure_db()
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
-    conn = _connect()
-    active = conn.execute(
-        "SELECT COUNT(DISTINCT ip) FROM visitors WHERE visited_at >= ?", (cutoff,)
-    ).fetchone()[0]
-    conn.close()
+    rows = db_query(
+        "SELECT COUNT(DISTINCT ip) AS c FROM visitors WHERE visited_at >= ?", (cutoff,)
+    )
+    active = rows[0]["c"] if rows else 0
     return jsonify(active=active)
 
 # ------------------------------------------------------------------
-# NO TOP-LEVEL init_db() HERE — Gunicorn binds port immediately!
+# NO DB INIT AT IMPORT TIME — PORT BINDS INSTANTLY
 # ------------------------------------------------------------------
 if __name__ == "__main__":
     ensure_db()
