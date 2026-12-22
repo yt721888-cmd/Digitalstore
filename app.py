@@ -119,6 +119,11 @@ def row_to_dict(row):
         except Exception:
             return {}
 
+# ------------------------------------------------------------------
+# LAZY DB INITIALIZATION (fixes Render port detection)
+# ------------------------------------------------------------------
+_db_initialized = False
+
 def init_db():
     conn = _connect()
     c = conn.cursor()
@@ -187,7 +192,17 @@ def init_db():
     except Exception:
         pass
 
+def ensure_db():
+    global _db_initialized
+    if not _db_initialized:
+        try:
+            init_db()
+        except Exception as e:
+            print("init_db error:", e)
+        _db_initialized = True
+
 def get_all_settings():
+    ensure_db()
     conn = _connect()
     data = {}
     try:
@@ -211,6 +226,7 @@ def get_all_settings():
     return data
 
 def save_settings(updates):
+    ensure_db()
     conn = _connect()
     try:
         for key, value in updates.items():
@@ -232,7 +248,7 @@ def get_admin_password():
     return pw if pw else DEFAULT_ADMIN_PASSWORD
 
 # ------------------------------------------------------------------
-# QR
+# QR GENERATOR
 # ------------------------------------------------------------------
 def make_upi_qr(upi_id, name="", amount=None):
     try:
@@ -258,15 +274,25 @@ def make_upi_qr(upi_id, name="", amount=None):
         return ""
 
 # ------------------------------------------------------------------
+# HEALTH CHECK (for Render)
+# ------------------------------------------------------------------
+@app.route("/health")
+def health():
+    return jsonify(status="ok"), 200
+
+# ------------------------------------------------------------------
 # VISITOR TRACKING
 # ------------------------------------------------------------------
 @app.before_request
 def track_visitor():
     if request.endpoint and request.endpoint.startswith("static"):
         return
-    if request.path.startswith(f"/{ADMIN_PANEL_PATH}") or request.path.startswith("/api"):
+    if request.path in ("/health",) or request.path.startswith("/api"):
+        return
+    if request.path.startswith(f"/{ADMIN_PANEL_PATH}"):
         return
     try:
+        ensure_db()
         conn = _connect()
         conn.execute(
             "INSERT INTO visitors(ip,user_agent,path,visited_at) VALUES(?,?,?,?)",
@@ -298,6 +324,7 @@ def admin_required(f):
 # ------------------------------------------------------------------
 @app.route("/")
 def index():
+    ensure_db()
     conn = _connect()
     rows = conn.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
     conn.close()
@@ -317,6 +344,7 @@ def index():
 
 @app.route("/product/<int:pid>")
 def product(pid):
+    ensure_db()
     conn = _connect()
     row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
     conn.close()
@@ -328,6 +356,7 @@ def product(pid):
 
 @app.route("/checkout/<int:pid>", methods=["GET", "POST"])
 def checkout(pid):
+    ensure_db()
     conn = _connect()
     row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
     if not row:
@@ -372,6 +401,7 @@ def checkout(pid):
 
 @app.route("/pay/<int:order_id>", methods=["GET", "POST"])
 def pay(order_id):
+    ensure_db()
     conn = _connect()
     order_row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     if not order_row:
@@ -416,6 +446,7 @@ def pay(order_id):
 
 @app.route("/thank-you/<int:order_id>")
 def thank_you(order_id):
+    ensure_db()
     conn = _connect()
     row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     conn.close()
@@ -448,6 +479,7 @@ def admin_logout():
 @app.route(f"/{ADMIN_PANEL_PATH}/dashboard")
 @admin_required
 def admin_dashboard():
+    ensure_db()
     conn = _connect()
     total_products = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
     total_orders = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
@@ -497,6 +529,7 @@ def admin_dashboard():
 @app.route(f"/{ADMIN_PANEL_PATH}/products")
 @admin_required
 def admin_products():
+    ensure_db()
     conn = _connect()
     rows = conn.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
     conn.close()
@@ -507,6 +540,7 @@ def admin_products():
 @app.route(f"/{ADMIN_PANEL_PATH}/products/add", methods=["POST"])
 @admin_required
 def admin_product_add():
+    ensure_db()
     title = request.form.get("title", "").strip()
     description = request.form.get("description", "").strip()
     try:
@@ -536,6 +570,7 @@ def admin_product_add():
 @app.route(f"/{ADMIN_PANEL_PATH}/products/update/<int:pid>", methods=["POST"])
 @admin_required
 def admin_product_update(pid):
+    ensure_db()
     conn = _connect()
     row = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
     if not row:
@@ -570,6 +605,7 @@ def admin_product_update(pid):
 @app.route(f"/{ADMIN_PANEL_PATH}/products/delete/<int:pid>", methods=["POST"])
 @admin_required
 def admin_product_delete(pid):
+    ensure_db()
     conn = _connect()
     conn.execute("DELETE FROM products WHERE id=?", (pid,))
     conn.commit()
@@ -580,6 +616,7 @@ def admin_product_delete(pid):
 @app.route(f"/{ADMIN_PANEL_PATH}/orders")
 @admin_required
 def admin_orders():
+    ensure_db()
     conn = _connect()
     rows = conn.execute(
         "SELECT o.*, p.title FROM orders o LEFT JOIN products p "
@@ -593,6 +630,7 @@ def admin_orders():
 @app.route(f"/{ADMIN_PANEL_PATH}/orders/<int:oid>/approve", methods=["POST"])
 @admin_required
 def admin_order_approve(oid):
+    ensure_db()
     conn = _connect()
     conn.execute("UPDATE orders SET status='approved', approved_at=? WHERE id=?",
                  (datetime.utcnow().isoformat(), oid))
@@ -604,6 +642,7 @@ def admin_order_approve(oid):
 @app.route(f"/{ADMIN_PANEL_PATH}/orders/<int:oid>/reject", methods=["POST"])
 @admin_required
 def admin_order_reject(oid):
+    ensure_db()
     conn = _connect()
     conn.execute("UPDATE orders SET status='rejected' WHERE id=?", (oid,))
     conn.commit()
@@ -614,6 +653,7 @@ def admin_order_reject(oid):
 @app.route(f"/{ADMIN_PANEL_PATH}/settings", methods=["GET", "POST"])
 @admin_required
 def admin_settings():
+    ensure_db()
     if request.method == "POST":
         keys = [
             "site_name", "upi_id", "upi_name",
@@ -631,7 +671,6 @@ def admin_settings():
             if key in request.form:
                 updates[key] = request.form.get(key, "").strip()
 
-        # Change admin password
         new_pw = request.form.get("new_admin_password", "").strip()
         confirm_pw = request.form.get("confirm_admin_password", "").strip()
         if new_pw:
@@ -670,6 +709,7 @@ def admin_settings():
 @app.route("/api/active")
 @admin_required
 def api_active():
+    ensure_db()
     cutoff = (datetime.utcnow() - timedelta(minutes=5)).isoformat()
     conn = _connect()
     active = conn.execute(
@@ -679,12 +719,8 @@ def api_active():
     return jsonify(active=active)
 
 # ------------------------------------------------------------------
-# INIT DB ON STARTUP
+# NO TOP-LEVEL init_db() HERE — Gunicorn binds port immediately!
 # ------------------------------------------------------------------
-try:
-    init_db()
-except Exception as e:
-    print("DB INIT ERROR:", e)
-
 if __name__ == "__main__":
+    ensure_db()
     app.run(debug=True, host="0.0.0.0", port=5000)
