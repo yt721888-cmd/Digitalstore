@@ -22,14 +22,18 @@
 <div class="grid">
   {% for p in products %}
     <div class="product-card">
-      {% if p.image %}
-        <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}">
+      {% if p.image_url %}
+        <img src="{{ p.image_url }}" alt="{{ p.title }}">
+      {% elif p.image %}
+        <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}" alt="{{ p.title }}">
       {% else %}
         <img src="https://via.placeholder.com/600x400/1a1a40/a29bfe?text={{ p.title[:15]|urlencode }}">
       {% endif %}
       <div class="body">
         <h3>{{ p.title }}</h3>
-        <p style="color:var(--muted); font-size:14px; flex:1;">{{ p.description[:90] }}{% if p.description and p.description|length > 90 %}…{% endif %}</p>
+        <p style="color:var(--muted); font-size:14px; flex:1;">
+          {{ (p.description or '')[:90] }}{% if p.description and p.description|length > 90 %}…{% endif %}
+        </p>
         <div class="price">₹{{ "%.2f"|format(p.price) }}</div>
         <a class="btn" href="{{ url_for('product', pid=p.id) }}" style="width:100%;">View & Buy →</a>
       </div>
