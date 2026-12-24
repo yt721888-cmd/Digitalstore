@@ -1,7 +1,6 @@
 import os
 import io
 import base64
-import json
 import sqlite3
 import requests
 from datetime import datetime, timedelta
@@ -47,7 +46,7 @@ app.jinja_env.auto_reload = True
 DEFAULTS = {
     "site_name": "Digital Store",
     "upi_id": "nephron-here@ptyes",
-    "upi_name": "Digital Store",
+    "upi_name": "",               # Optional now — leave blank to hide Name on payment page & QR
     "contact_email": "",
     "contact_phone": "",
     "contact_telegram": "",
@@ -118,7 +117,6 @@ def arg_to_python(arg):
     return v
 
 def turso_execute(sql, args=None, fetch=False):
-    """Execute one SQL statement against Turso HTTP pipeline API."""
     stmt = {"sql": sql}
     if args:
         stmt["args"] = [sqlite_value_to_arg(a) for a in args]
@@ -170,7 +168,6 @@ def local_connect():
     return conn
 
 def db_query(sql, args=None):
-    """Return list of dict rows."""
     if use_turso():
         try:
             rows = turso_execute(sql, args, fetch=True) or []
@@ -187,14 +184,15 @@ def db_query(sql, args=None):
         conn.close()
 
 def db_exec(sql, args=None):
-    """Execute write statement, return lastrowid if insert."""
+    """Execute write statement. Returns lastrowid for INSERT."""
     if use_turso():
         try:
-            before = db_query("SELECT COUNT(*) AS c FROM products") if "products" in sql.lower() and "insert" in sql.lower() else None
             turso_execute(sql, args, fetch=False)
-            if before is not None:
-                after = db_query("SELECT MAX(id) AS m FROM products")
-                return after[0]["m"] if after else None
+            # If it's an INSERT into orders/products, fetch max id reliably
+            if sql.strip().upper().startswith("INSERT"):
+                table = "orders" if "orders" in sql.lower() else "products"
+                rows = db_query(f"SELECT MAX(id) AS m FROM {table}")
+                return rows[0]["m"] if rows else None
             return True
         except Exception as e:
             print("Turso write error:", e)
@@ -208,7 +206,6 @@ def db_exec(sql, args=None):
         conn.close()
 
 def db_exec_script(statements):
-    """Run multiple CREATE/INSERT OR IGNORE statements."""
     if use_turso():
         for s in statements:
             try:
@@ -269,7 +266,6 @@ def init_db():
         )"""
     ]
 
-    # Insert defaults safely (escape single quotes)
     for k, v in DEFAULTS.items():
         safe_v = str(v).replace("'", "''")
         safe_k = str(k).replace("'", "''")
@@ -279,7 +275,6 @@ def init_db():
 
     db_exec_script(stmts)
 
-    # Seed first product only if table is empty
     try:
         rows = db_query("SELECT COUNT(*) AS c FROM products")
         count = rows[0]["c"] if rows else 0
@@ -291,11 +286,7 @@ def init_db():
                 (
                     "Reel Bundle Pack",
                     "50+ trending reel templates + editing presets. Instant delivery after payment approval.",
-                    199.0,
-                    "",
-                    "",
-                    "Download link will be emailed after approval.",
-                    now
+                    199.0, "", "", "Download link will be emailed after approval.", now
                 )
             )
     except Exception as e:
@@ -347,18 +338,26 @@ def get_admin_password():
     return pw if pw else DEFAULT_ADMIN_PASSWORD
 
 # ------------------------------------------------------------------
-# QR GENERATOR
+# QR GENERATOR (uses exact product/order amount + optional name)
 # ------------------------------------------------------------------
 def make_upi_qr(upi_id, name="", amount=None):
     try:
         upi_id = (upi_id or "nephron-here@ptyes").strip()
-        params = f"pa={upi_id}"
-        if name:
-            params += f"&pn={name.replace(' ', '%20')}"
+        params = [f"pa={upi_id}"]
+        # ONLY add pn= if name is provided (optional)
+        name_clean = (name or "").strip()
+        if name_clean:
+            params.append(f"pn={name_clean.replace(' ', '%20')}")
+        # ALWAYS add exact amount when given (even if 0, use .2f)
         if amount is not None:
-            params += f"&am={amount}"
-        params += "&cu=INR"
-        upi_uri = f"upi://pay?{params}"
+            try:
+                amt_val = round(float(amount), 2)
+                params.append(f"am={amt_val:.2f}")
+            except Exception:
+                pass
+        params.append("cu=INR")
+
+        upi_uri = "upi://pay?" + "&".join(params)
 
         qr = qrcode.QRCode(version=None, box_size=10, border=4,
                            error_correction=qrcode.constants.ERROR_CORRECT_M)
@@ -373,7 +372,7 @@ def make_upi_qr(upi_id, name="", amount=None):
         return ""
 
 # ------------------------------------------------------------------
-# HEALTH CHECK (NO DB CALL — INSTANT 200 OK)
+# HEALTH CHECK
 # ------------------------------------------------------------------
 @app.route("/health")
 def health():
@@ -462,10 +461,12 @@ def checkout(pid):
             return redirect(url_for("checkout", pid=pid))
 
         try:
+            # ALWAYS take current product price from DB at order creation
+            amount = float(p["price"])
             order_id = db_exec(
                 "INSERT INTO orders(product_id,buyer_email,buyer_name,amount,status,created_at) "
                 "VALUES(?,?,?,?,?,?)",
-                (pid, email, name, float(p["price"]), "pending", datetime.utcnow().isoformat())
+                (pid, email, name, amount, "pending", datetime.utcnow().isoformat())
             )
             return redirect(url_for("pay", order_id=order_id))
         except Exception as e:
@@ -497,12 +498,21 @@ def pay(order_id):
         db_exec("UPDATE orders SET utr=? WHERE id=?", (utr, order_id))
         return redirect(url_for("thank_you", order_id=order_id))
 
-    upi_id_val = site.get("upi_id") or "nephron-here@ptyes"
-    upi_name_val = site.get("upi_name") or "Digital Store"
-    qr = make_upi_qr(upi_id_val, upi_name_val, amount=order["amount"])
+    # Force float amount from the order row
+    try:
+        order_amount = float(order["amount"])
+    except Exception:
+        order_amount = float(product_dict["price"])
+
+    upi_id_val = (site.get("upi_id") or "nephron-here@ptyes").strip()
+    upi_name_val = (site.get("upi_name") or "").strip()   # Optional
+
+    # QR includes exact order_amount, and pn only if upi_name_val is set
+    qr = make_upi_qr(upi_id_val, upi_name_val, amount=order_amount)
 
     site["_pay_upi_id"] = upi_id_val
     site["_pay_upi_name"] = upi_name_val
+    site["_pay_amount"] = f"{order_amount:.2f}"
 
     return render_template(
         "checkout.html",
@@ -743,7 +753,7 @@ def admin_settings():
 
     site = get_all_settings()
     qr = make_upi_qr(site.get("upi_id") or "nephron-here@ptyes",
-                     site.get("upi_name") or "Digital Store")
+                     site.get("upi_name") or "")
     return render_template("admin_settings.html", settings=site, site=site, qr=qr)
 
 @app.route("/api/active")
@@ -758,7 +768,7 @@ def api_active():
     return jsonify(active=active)
 
 # ------------------------------------------------------------------
-# NO DB INIT AT IMPORT TIME — PORT BINDS INSTANTLY
+# STARTUP
 # ------------------------------------------------------------------
 if __name__ == "__main__":
     ensure_db()
